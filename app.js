@@ -878,11 +878,16 @@ function renderParentChildrenView(list) {
         <div class="child-top">
           <div>
             <span class="kpi-tag teal">${child.lop} • Mã HS: ${child.maHS}</span>
-            ${evaluationPill(child.ketQuaCuoiNam)}
             <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen}</h3>
             <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
           </div>
-          <div class="child-avg"><span>ĐTB Chung</span><strong>${avgAll}</strong></div>
+          <div class="child-summary-right">
+            <div class="child-status-box">
+              <span>Kết quả</span>
+              <div style="margin-top:6px;">${evaluationPill(child.ketQuaCuoiNam)}</div>
+            </div>
+            <div class="child-avg"><span>ĐTB Chung</span><strong>${avgAll}</strong></div>
+          </div>
         </div>
 
         <div class="sec-label">Chuyên cần</div>

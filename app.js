@@ -1,5 +1,5 @@
 // DÁN LINK WEB APP GOOGLE APPS SCRIPT CỦA EM VÀO ĐÂY:
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzSr5HkfFESlUHRai68NXTzRsvw82k4cTul9V9Sz62UrTAbVC6cXZZ0zviutcqReXDb8A/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxey6aFMqRRgwJvAl16EnqrDz5lUmT9tiMc_wswmVyar209N1HffZnWg3ido5w-hiKKDw/exec";
 
 let currentUser = null;
 let allStudentsData = [];
@@ -11,6 +11,55 @@ let lastScanTime = 0;
 let currentQrStudent = null;
 let audioCtx = null;
 
+function getTodayStr() {
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now - offset).toISOString().split("T")[0];
+}
+
+function getNowTimeHMS() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const ss = String(now.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
+}
+
+function isApiConfigured() {
+  return typeof SCRIPT_URL === "string" && SCRIPT_URL.startsWith("https://script.google.com/");
+}
+
+function getRoleNormalized() {
+  return String(currentUser?.vaiTro || "").trim().toLowerCase();
+}
+
+function isParentUser() {
+  return getRoleNormalized() === "phuhuynh";
+}
+
+function isAttendanceOnlyUser() {
+  return getRoleNormalized() === "diemdanh";
+}
+
+function isTeacherUser() {
+  return getRoleNormalized() === "giaolyvien";
+}
+
+function isAbsentStatus(st) {
+  return st === "VangMat" || st === "VangPhep" || st === "VangKhongPhep";
+}
+
+function getAssignedClassForStaff() {
+  if (isParentUser() || isAttendanceOnlyUser()) return "";
+  if (isTeacherUser()) {
+    const raw = String(currentUser?.lopPhuTrach || "").trim();
+    if (raw && raw.toLowerCase() !== "all") {
+      return raw.toUpperCase();
+    }
+  }
+  return "";
+}
+
 function unlockScanAudio() {
   try {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
@@ -21,7 +70,6 @@ function unlockScanAudio() {
     if (audioCtx.state === "suspended") {
       audioCtx.resume();
     }
-    // Phát 1 xung im lặng cực ngắn để đánh thức bộ giải mã âm thanh trên iOS/Android
     const buffer = audioCtx.createBuffer(1, 1, 22050);
     const source = audioCtx.createBufferSource();
     source.buffer = buffer;
@@ -55,32 +103,6 @@ function playScanBeep(success = true) {
     osc.start(now);
     osc.stop(now + 0.23);
   } catch (_) {}
-}
-
-function getTodayStr() {
-  const now = new Date();
-  const offset = now.getTimezoneOffset() * 60000;
-  return new Date(now - offset).toISOString().split("T")[0];
-}
-
-function getNowTimeHMS() {
-  const now = new Date();
-  const hh = String(now.getHours()).padStart(2, "0");
-  const mm = String(now.getMinutes()).padStart(2, "0");
-  const ss = String(now.getSeconds()).padStart(2, "0");
-  return `${hh}:${mm}:${ss}`;
-}
-
-function isApiConfigured() {
-  return typeof SCRIPT_URL === "string" && SCRIPT_URL.startsWith("https://script.google.com/");
-}
-
-function isParentUser() {
-  return String(currentUser?.vaiTro || "").trim().toLowerCase() === "phuhuynh";
-}
-
-function isAbsentStatus(st) {
-  return st === "VangMat" || st === "VangPhep" || st === "VangKhongPhep";
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -134,11 +156,17 @@ document.getElementById("login-form").addEventListener("submit", async (e) => {
   errEl.textContent = "";
 
   if (!isApiConfigured()) {
+    const lower = username.toLowerCase();
+    let vaiTro = "Admin";
+    if (lower.includes("ph")) vaiTro = "PhuHuynh";
+    else if (lower.includes("dd") || lower.includes("diemdanh")) vaiTro = "DiemDanh";
+    else if (lower.includes("glv")) vaiTro = "GiaoLyVien";
+
     currentUser = {
       username: username || "admin",
-      hoTen: username.toLowerCase().includes("ph") ? "Phụ Huynh Mẫu" : "Quản Trị Viên",
-      vaiTro: username.toLowerCase().includes("ph") ? "PhuHuynh" : "Admin",
-      lopPhuTrach: "All"
+      hoTen: vaiTro === "PhuHuynh" ? "Phụ Huynh Mẫu" : (vaiTro === "DiemDanh" ? "Cán Bộ Điểm Danh" : "Quản Trị Viên"),
+      vaiTro,
+      lopPhuTrach: vaiTro === "GiaoLyVien" ? "LOP 1" : "All"
     };
     openDashboard(true);
     return;
@@ -181,6 +209,8 @@ function openDashboard(isDemoWithoutApi = false) {
   document.getElementById("display-role").textContent = currentUser.vaiTro || "Thành viên";
 
   const isParent = isParentUser();
+  const isAttendanceOnly = isAttendanceOnlyUser();
+
   document.querySelectorAll(".staff-only").forEach(el => {
     if (el.classList.contains("nav-btn")) el.classList.toggle("hidden", isParent);
   });
@@ -190,14 +220,22 @@ function openDashboard(isDemoWithoutApi = false) {
 
   const attSelect = document.getElementById("att-class-select");
   const scoreSelect = document.getElementById("score-class-select");
+  const btnSaveScores = document.getElementById("btn-save-scores");
+
   attSelect.disabled = false;
   scoreSelect.disabled = false;
 
-  if (!isParent && currentUser.vaiTro === "GiaoLyVien" && currentUser.lopPhuTrach && currentUser.lopPhuTrach !== "All") {
-    attSelect.value = currentUser.lopPhuTrach;
-    scoreSelect.value = currentUser.lopPhuTrach;
+  const assignedClass = getAssignedClassForStaff();
+  if (assignedClass) {
+    attSelect.value = assignedClass;
+    scoreSelect.value = assignedClass;
     attSelect.disabled = true;
     scoreSelect.disabled = true;
+  }
+
+  if (btnSaveScores) {
+    btnSaveScores.disabled = isAttendanceOnly;
+    btnSaveScores.classList.toggle("hidden", isAttendanceOnly);
   }
 
   document.getElementById("page-title").textContent = isParent
@@ -369,7 +407,8 @@ function markAllPresent() {
 async function saveAttendance() {
   if (isParentUser() || !isApiConfigured()) return;
   const date = document.getElementById("att-date").value;
-  const lop = document.getElementById("att-class-select").value;
+  const assignedClass = getAssignedClassForStaff();
+  const lop = assignedClass || document.getElementById("att-class-select").value;
   const btn = document.getElementById("btn-save-att");
   const nowFallback = getNowTimeHMS();
 
@@ -397,6 +436,7 @@ async function saveAttendance() {
         date,
         lop,
         records,
+        username: currentUser.username || "",
         nguoiDiemDanh: currentUser.hoTen
       })
     });
@@ -440,7 +480,7 @@ async function toggleQrScanner() {
       (decodedText) => handleQrDecoded(decodedText),
       () => {}
     );
-    document.getElementById("qr-scan-status").textContent = "Sẵn sàng quét: đưa mã QR của học sinh vào khung.";
+    document.getElementById("qr-scan-status").textContent = "Sẵn sàng quét: Đưa mã QR của Thiếu Nhi vào khung.";
   } catch (err) {
     document.getElementById("qr-scan-status").textContent = "Không mở được camera. Hãy cấp quyền camera cho trình duyệt.";
   }
@@ -478,7 +518,14 @@ function handleQrDecoded(rawText) {
   const statusEl = document.getElementById("qr-scan-status");
   if (!student) {
     playScanBeep(false);
-    statusEl.textContent = `Không tìm thấy học sinh cho mã QR: ${clean}`;
+    statusEl.textContent = `Không tìm thấy Thiếu Nhi cho mã QR: ${clean}`;
+    return;
+  }
+
+  const assignedClass = getAssignedClassForStaff();
+  if (assignedClass && String(student.lop || "").trim().toUpperCase() !== assignedClass) {
+    playScanBeep(false);
+    statusEl.textContent = `⛔ Thiếu Nhi ${student.hoTen} thuộc lớp ${student.lop}, không thuộc lớp ${assignedClass} bạn phụ trách!`;
     return;
   }
 
@@ -506,7 +553,7 @@ function openStudentQrModal(lop, maHS) {
   currentQrStudent = st;
   document.getElementById("qr-modal-class").textContent = st.lop;
   document.getElementById("qr-modal-name").textContent = `${st.tenThanh ? st.tenThanh + " " : ""}${st.hoTen}`;
-  document.getElementById("qr-modal-id").textContent = `Mã: ${st.maHS}`;
+  document.getElementById("qr-modal-id").textContent = `Mã HS: ${st.maHS}`;
 
   const qrBox = document.getElementById("qr-canvas-box");
   qrBox.innerHTML = "";
@@ -539,7 +586,7 @@ function downloadCurrentQr() {
   a.click();
 }
 
-// ================= ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA) =================
+// ================= ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA — CHẶN SỬA NẾU VAI TRÒ LÀ DiemDanh) =================
 function calcAverage(lessons, tests) {
   const nums = [...(lessons || []), ...(tests || [])]
     .map(Number)
@@ -555,11 +602,12 @@ function renderScoresTable() {
   const thead = document.getElementById("scores-thead");
   const tbody = document.getElementById("scores-tbody");
   const rows = allStudentsData.filter(s => s.lop === selectedClass);
+  const readOnlyAttr = isAttendanceOnlyUser() ? "disabled" : "";
 
   if (viewMode === "tests") {
     thead.innerHTML = `
       <tr>
-        <th>Mã</th>
+        <th>Mã HS</th>
         <th>Tên Thánh & Họ Tên</th>
         <th>KT Lần 1</th>
         <th>KT Lần 2</th>
@@ -571,11 +619,11 @@ function renderScoresTable() {
   } else {
     let cols = "";
     for (let i = 1; i <= 30; i++) cols += `<th>B${i}</th>`;
-    thead.innerHTML = `<tr><th>Mã</th><th>Tên Thánh & Họ Tên</th>${cols}</tr>`;
+    thead.innerHTML = `<tr><th>Mã HS</th><th>Tên Thánh & Họ Tên</th>${cols}</tr>`;
   }
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="${viewMode === "tests" ? 7 : 32}" class="empty-cell">Chưa có học sinh để nhập điểm.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="${viewMode === "tests" ? 7 : 32}" class="empty-cell">Chưa có học sinh để xem điểm.</td></tr>`;
     return;
   }
 
@@ -595,9 +643,9 @@ function renderScoresTable() {
         <tr>
           <td><strong>${st.maHS}</strong></td>
           <td><span style="color:#64748b;font-size:12px;">${st.tenThanh}</span><br/><strong>${st.hoTen}</strong></td>
-          <td><input type="number" step="0.5" min="0" max="10" class="score-input" value="${d.tests[0]}" onchange="updateTestScore('${key}',0,this.value)" /></td>
-          <td><input type="number" step="0.5" min="0" max="10" class="score-input" value="${d.tests[1]}" onchange="updateTestScore('${key}',1,this.value)" /></td>
-          <td><input type="number" step="0.5" min="0" max="10" class="score-input" value="${d.tests[2]}" onchange="updateTestScore('${key}',2,this.value)" /></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[0]}" onchange="updateTestScore('${key}',0,this.value)" /></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[1]}" onchange="updateTestScore('${key}',1,this.value)" /></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[2]}" onchange="updateTestScore('${key}',2,this.value)" /></td>
           <td><strong>${avgL}</strong></td>
           <td><span class="avg-badge">${avgAll}</span></td>
         </tr>
@@ -606,24 +654,32 @@ function renderScoresTable() {
 
     let cells = `<td><strong>${st.maHS}</strong></td><td><strong>${st.hoTen}</strong></td>`;
     for (let i = 0; i < 30; i++) {
-      cells += `<td><input type="number" step="0.5" min="0" max="10" class="score-input" value="${d.lessons[i]}" onchange="updateLessonScore('${key}',${i},this.value)" /></td>`;
+      cells += `<td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.lessons[i]}" onchange="updateLessonScore('${key}',${i},this.value)" /></td>`;
     }
     return `<tr>${cells}</tr>`;
   }).join("");
 }
 
 function updateTestScore(key, idx, val) {
+  if (isAttendanceOnlyUser()) return;
   scoresDraft[key].tests[idx] = val === "" ? "" : Number(val);
   renderScoresTable();
 }
 
 function updateLessonScore(key, idx, val) {
+  if (isAttendanceOnlyUser()) return;
   scoresDraft[key].lessons[idx] = val === "" ? "" : Number(val);
 }
 
 async function saveScores() {
   if (isParentUser() || !isApiConfigured()) return;
-  const lop = document.getElementById("score-class-select").value;
+  if (isAttendanceOnlyUser()) {
+    alert("⛔ Tài khoản vai trò DiemDanh chỉ được điểm danh, không có quyền thay đổi điểm số!");
+    return;
+  }
+
+  const assignedClass = getAssignedClassForStaff();
+  const lop = assignedClass || document.getElementById("score-class-select").value;
   const btn = document.getElementById("btn-save-scores");
 
   const scores = allStudentsData.filter(s => s.lop === lop).map(st => {
@@ -644,7 +700,12 @@ async function saveScores() {
   try {
     const res = await fetch(SCRIPT_URL, {
       method: "POST",
-      body: JSON.stringify({ action: "saveScores", lop, scores })
+      body: JSON.stringify({
+        action: "saveScores",
+        lop,
+        scores,
+        username: currentUser.username || ""
+      })
     });
     const data = await res.json();
     if (data.status === "success") {
@@ -668,7 +729,7 @@ function renderAllStudentsTable(filterClass) {
   const rows = filterClass === "ALL" ? allStudentsData : allStudentsData.filter(s => s.lop === filterClass);
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Chưa có dữ liệu Thiếu Nhi.</td></tr>`;
     return;
   }
 
@@ -729,7 +790,7 @@ function renderParentChildrenView(list) {
       <div class="panel-card">
         <div class="child-top">
           <div>
-            <span class="kpi-tag teal">${child.lop} • Mã: ${child.maHS}</span>
+            <span class="kpi-tag teal">${child.lop} • Mã HS: ${child.maHS}</span>
             <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen}</h3>
             <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
           </div>

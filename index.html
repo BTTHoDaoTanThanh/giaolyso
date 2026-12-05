@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Họ Đạo Tân Thành - Cổng Giáo Lý</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+
+  <!-- ================= MÀN HÌNH ĐĂNG NHẬP ================= -->
+  <section id="login-screen" class="login-screen">
+    <div class="login-box anim-pop">
+      <div class="login-top">
+        <img
+          src="https://drive.google.com/thumbnail?id=1sxtJfpXH0Pm5CKM3PvrkU5DMBjh7dL27&sz=w1000"
+          alt="Logo Họ Đạo Tân Thành"
+          class="login-logo"
+          onerror="this.style.display='none'"
+        />
+        <span class="parish-pill">HỌ ĐẠO TÂN THÀNH</span>
+      </div>
+
+      <p class="login-sub">Chào mừng trở lại</p>
+      <h1 class="login-heading">Đăng nhập</h1>
+
+      <form id="login-form">
+        <div class="field">
+          <label for="username">Tên đăng nhập</label>
+          <div class="field-input">
+            <i class="fa-regular fa-user"></i>
+            <input type="text" id="username" placeholder="Nhập tên đăng nhập" autocomplete="username" required />
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="password">Mật khẩu</label>
+          <div class="field-input">
+            <i class="fa-solid fa-lock"></i>
+            <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required />
+          </div>
+        </div>
+
+        <label class="remember-check">
+          <input type="checkbox" id="remember-me" />
+          <span>Ghi nhớ tài khoản</span>
+        </label>
+
+        <div id="login-error" class="login-error"></div>
+
+        <button type="submit" id="btn-login" class="btn-grad">
+          <span>Đăng nhập</span>
+          <i class="fa-solid fa-arrow-right"></i>
+        </button>
+      </form>
+    </div>
+  </section>
+
+  <!-- ================= GIAO DIỆN CHÍNH ================= -->
+  <div id="dashboard-screen" class="dashboard-layout hidden">
+    <aside class="sidebar">
+      <div class="brand-card">
+        <img
+          src="https://drive.google.com/thumbnail?id=1sxtJfpXH0Pm5CKM3PvrkU5DMBjh7dL27&sz=w1000"
+          alt="Logo Họ Đạo Tân Thành"
+          class="sidebar-logo"
+          onerror="this.style.display='none'"
+        />
+        <div class="brand-info">
+          <strong>Họ Đạo Tân Thành</strong>
+          <span>Cổng Giáo Lý</span>
+        </div>
+      </div>
+
+      <div class="nav-title">MENU CHÍNH</div>
+      <nav class="nav-list">
+        <button type="button" class="nav-btn staff-only active" data-tab="overview">
+          <i class="fa-solid fa-house"></i>
+          <span>Tổng Quan</span>
+        </button>
+        <button type="button" class="nav-btn staff-only" data-tab="attendance">
+          <i class="fa-solid fa-clipboard-check"></i>
+          <span>Điểm Danh Trên Web</span>
+        </button>
+        <button type="button" class="nav-btn staff-only" data-tab="scores">
+          <i class="fa-solid fa-star"></i>
+          <span>Điểm Số (30 bài & 3 KT)</span>
+        </button>
+        <button type="button" class="nav-btn staff-only" data-tab="students">
+          <i class="fa-solid fa-users"></i>
+          <span>Danh Sách Thiếu Nhi</span>
+        </button>
+        <button type="button" class="nav-btn parent-only hidden" data-tab="parent-children">
+          <i class="fa-solid fa-child-reaching"></i>
+          <span>Danh sách học sinh</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar anim-fade">
+        <div>
+          <span class="live-badge"><i class="fa-solid fa-circle dot-pulse"></i> TRỰC TUYẾN</span>
+          <h1 id="page-title">Bảng Điều Khiển Giáo Lý</h1>
+          <p>Họ Đạo Tân Thành - Giáo Phận Cần Thơ</p>
+        </div>
+
+        <div class="profile-pill">
+          <div class="profile-avatar"><i class="fa-regular fa-user"></i></div>
+          <div class="profile-meta">
+            <strong id="display-name">Quản trị viên</strong>
+            <span id="display-role">Admin</span>
+          </div>
+          <button type="button" id="btn-logout" class="logout-btn" title="Đăng xuất">
+            <i class="fa-solid fa-right-from-bracket"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- TAB 1: TỔNG QUAN -->
+      <section id="tab-overview" class="tab-panel staff-only anim-tab">
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-head">
+              <span class="kpi-icon sky"><i class="fa-solid fa-children"></i></span>
+              <span class="kpi-tag">Họ Đạo</span>
+            </div>
+            <div class="kpi-label">Thiếu Nhi</div>
+            <div class="kpi-num" id="stat-students">0</div>
+            <div class="kpi-desc">Thiếu Nhi Đã Phân Lớp</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-head">
+              <span class="kpi-icon teal"><i class="fa-solid fa-chalkboard-user"></i></span>
+              <span class="kpi-tag teal">Hoạt động</span>
+            </div>
+            <div class="kpi-label">Lớp Học</div>
+            <div class="kpi-num" id="stat-classes">0</div>
+            <div class="kpi-desc">Từ Khai Tâm Đến Lớp 9</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-head">
+              <span class="kpi-icon violet"><i class="fa-solid fa-church"></i></span>
+              <span class="kpi-tag violet">Họ Đạo</span>
+            </div>
+            <div class="kpi-label">Tên Họ Đạo</div>
+            <div class="kpi-num kpi-text">Họ Đạo Tân Thành</div>
+            <div class="kpi-desc">Giáo Phận Cần Thơ</div>
+          </div>
+        </div>
+
+        <div class="panel-card today-box">
+          <div class="today-left">
+            <div class="today-icon"><i class="fa-solid fa-calendar-check"></i></div>
+            <div>
+              <h3>Điểm danh hôm nay (<span id="today-label">--/--/----</span>)</h3>
+              <p>Tình hình tham dự của thiếu nhi toàn bộ các lớp</p>
+              <button type="button" class="btn-soft" onclick="switchTab('attendance')">
+                <i class="fa-solid fa-pen-to-square"></i> Điểm danh ngay trên Web
+              </button>
+            </div>
+          </div>
+
+          <div class="today-stats">
+            <div class="mini-stat ok">
+              <span>Có mặt</span>
+              <strong id="stat-comat">0</strong>
+            </div>
+            <div class="mini-stat bad">
+              <span>Vắng mặt</span>
+              <strong id="stat-vangmat">0</strong>
+            </div>
+            <div class="mini-stat warn">
+              <span>Đi muộn</span>
+              <strong id="stat-dimuon">0</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ĐIỂM DANH TRÊN WEB -->
+      <section id="tab-attendance" class="tab-panel staff-only hidden anim-tab">
+        <div class="panel-card">
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <div>
+                <label for="att-date">Chọn Ngày</label>
+                <input type="date" id="att-date" class="control" />
+              </div>
+              <div>
+                <label for="att-class-select">Chọn Lớp</label>
+                <select id="att-class-select" class="control">
+                  <option value="KHAI TAM">Khai Tâm</option>
+                  <option value="LOP 1">Lớp 1</option>
+                  <option value="LOP 2">Lớp 2</option>
+                  <option value="LOP 3">Lớp 3</option>
+                  <option value="LOP 4">Lớp 4</option>
+                  <option value="LOP 5">Lớp 5</option>
+                  <option value="LOP 6">Lớp 6</option>
+                  <option value="LOP 7">Lớp 7</option>
+                  <option value="LOP 8">Lớp 8</option>
+                  <option value="LOP 9">Lớp 9</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="toolbar-btns">
+              <button type="button" class="btn-outline" onclick="markAllPresent()">
+                <i class="fa-solid fa-check-double"></i> Tất Cả Có mặt
+              </button>
+              <button type="button" id="btn-save-att" class="btn-grad" onclick="saveAttendance()">
+                <i class="fa-solid fa-floppy-disk"></i> Lưu Điểm Danh
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã HS</th>
+                  <th>Tên Thánh & Họ Tên</th>
+                  <th>Trạng thái</th>
+                  <th>Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody id="attendance-table-body">
+                <tr><td colspan="4" class="empty-cell">Chưa Có Dữ Liệu Thiếu Nhi.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA) -->
+      <section id="tab-scores" class="tab-panel staff-only hidden anim-tab">
+        <div class="panel-card">
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <div>
+                <label for="score-class-select">Chọn Lớp</label>
+                <select id="score-class-select" class="control">
+                  <option value="KHAI TAM">Khai Tâm</option>
+                  <option value="LOP 1">Lớp 1</option>
+                  <option value="LOP 2">Lớp 2</option>
+                  <option value="LOP 3">Lớp 3</option>
+                  <option value="LOP 4">Lớp 4</option>
+                  <option value="LOP 5">Lớp 5</option>
+                  <option value="LOP 6">Lớp 6</option>
+                  <option value="LOP 7">Lớp 7</option>
+                  <option value="LOP 8">Lớp 8</option>
+                  <option value="LOP 9">Lớp 9</option>
+                </select>
+              </div>
+              <div>
+                <label for="score-view-mode">Chế độ xem</label>
+                <select id="score-view-mode" class="control">
+                  <option value="tests">3 Lần Kiểm Tra & Điểm TB</option>
+                  <option value="lessons">30 Bài Học (Bài 1 - Bài 30)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="toolbar-btns">
+              <button type="button" id="btn-save-scores" class="btn-grad" onclick="saveScores()">
+                <i class="fa-solid fa-floppy-disk"></i> Lưu bảng điểm
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead id="scores-thead"></thead>
+              <tbody id="scores-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: DANH SÁCH THIẾU NHI -->
+      <section id="tab-students" class="tab-panel staff-only hidden anim-tab">
+        <div class="panel-card">
+          <div class="toolbar">
+            <h3>Danh Sách Thiếu Nhi</h3>
+            <select id="filter-student-class" class="control">
+              <option value="ALL">Tất Cả Các Lớp</option>
+              <option value="KHAI TAM">Khai Tâm</option>
+              <option value="LOP 1">Lớp 1</option>
+              <option value="LOP 2">Lớp 2</option>
+              <option value="LOP 3">Lớp 3</option>
+              <option value="LOP 4">Lớp 4</option>
+              <option value="LOP 5">Lớp 5</option>
+              <option value="LOP 6">Lớp 6</option>
+              <option value="LOP 7">Lớp 7</option>
+              <option value="LOP 8">Lớp 8</option>
+              <option value="LOP 9">Lớp 9</option>
+            </select>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã HS</th>
+                  <th>Lớp</th>
+                  <th>Tên Thánh</th>
+                  <th>Họ và Tên</th>
+                  <th>Ngày sinh</th>
+                  <th>Phụ Huynh</th>
+                </tr>
+              </thead>
+              <tbody id="all-students-body">
+                <tr><td colspan="6" class="empty-cell">Chưa Có Dữ Liệu Thiếu Nhi.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: DANH SÁCH HỌC SINH CHO PHỤ HUYNH -->
+      <section id="tab-parent-children" class="tab-panel parent-only hidden anim-tab">
+        <div id="parent-children-container" class="parent-list"></div>
+      </section>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>

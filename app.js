@@ -1,0 +1,545 @@
+// DÁN LINK WEB APP GOOGLE APPS SCRIPT CỦA EM VÀO ĐÂY:
+// Ví dụ: const SCRIPT_URL = "https://script.google.com/macros/s/AKfycb.../exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHtbRAXxbAkKQH3vQR1XWGZD8m4kD5vFI2kSbcISM-xuOrTsznVZRbIM-N1tnk8xGBGw/exec";
+
+let currentUser = null;
+let allStudentsData = [];
+let attendanceDraft = {};
+let scoresDraft = {};
+
+function getTodayStr() {
+  const now = new Date();
+  const offset = now.getTimezoneOffset() * 60000;
+  return new Date(now - offset).toISOString().split("T")[0];
+}
+
+function isApiConfigured() {
+  return typeof SCRIPT_URL === "string" && SCRIPT_URL.startsWith("https://script.google.com/");
+}
+
+function isParentUser() {
+  return String(currentUser?.vaiTro || "").trim().toLowerCase() === "phuhuynh";
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  const today = getTodayStr();
+  const attDateInput = document.getElementById("att-date");
+  const todayLabel = document.getElementById("today-label");
+  if (attDateInput) attDateInput.value = today;
+  if (todayLabel) todayLabel.textContent = today.split("-").reverse().join("/");
+
+  document.querySelectorAll(".nav-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      switchTab(btn.getAttribute("data-tab"));
+    });
+  });
+
+  document.getElementById("att-date")?.addEventListener("change", e => loadDataByDate(e.target.value));
+  document.getElementById("att-class-select")?.addEventListener("change", renderAttendanceTable);
+  document.getElementById("score-class-select")?.addEventListener("change", renderScoresTable);
+  document.getElementById("score-view-mode")?.addEventListener("change", renderScoresTable);
+  document.getElementById("filter-student-class")?.addEventListener("change", e => renderAllStudentsTable(e.target.value));
+
+  document.getElementById("btn-logout")?.addEventListener("click", () => {
+    localStorage.removeItem("tanthanh_user");
+    sessionStorage.removeItem("tanthanh_user");
+    currentUser = null;
+    document.getElementById("dashboard-screen").classList.add("hidden");
+    document.getElementById("login-screen").classList.remove("hidden");
+  });
+
+  const saved = localStorage.getItem("tanthanh_user") || sessionStorage.getItem("tanthanh_user");
+  if (saved) {
+    try {
+      currentUser = JSON.parse(saved);
+      if (currentUser && currentUser.hoTen) {
+        openDashboard(false);
+      }
+    } catch (_) {}
+  }
+});
+
+// ================= ĐĂNG NHẬP BẰNG TÊN ĐĂNG NHẬP =================
+document.getElementById("login-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const username = document.getElementById("username").value.trim();
+  const password = document.getElementById("password").value.trim();
+  const remember = document.getElementById("remember-me").checked;
+  const errEl = document.getElementById("login-error");
+  const btn = document.getElementById("btn-login");
+
+  errEl.textContent = "";
+
+  if (!isApiConfigured()) {
+    currentUser = {
+      username: username || "admin",
+      hoTen: username.toLowerCase().includes("ph") ? "Phụ Huynh Mẫu" : "Quản Trị Viên",
+      vaiTro: username.toLowerCase().includes("ph") ? "PhuHuynh" : "Admin",
+      lopPhuTrach: "All"
+    };
+    openDashboard(true);
+    return;
+  }
+
+  btn.disabled = true;
+  btn.innerHTML = '<span>Đang đăng nhập...</span>';
+
+  try {
+    const res = await fetch(SCRIPT_URL, {
+      method: "POST",
+      body: JSON.stringify({ action: "login", username, password })
+    });
+    const data = await res.json();
+
+    if (data.status === "success" && data.user) {
+      currentUser = data.user;
+      if (remember) {
+        localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+      } else {
+        sessionStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+      }
+      openDashboard(false);
+    } else {
+      errEl.textContent = data.message || "Tên đăng nhập hoặc mật khẩu không đúng!";
+    }
+  } catch (err) {
+    errEl.textContent = "Không kết nối được Google Sheets. Kiểm tra lại link Web App hoặc quyền truy cập.";
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<span>Đăng nhập</span> <i class="fa-solid fa-arrow-right"></i>';
+  }
+});
+
+function openDashboard(isDemoWithoutApi = false) {
+  document.getElementById("login-screen").classList.add("hidden");
+  document.getElementById("dashboard-screen").classList.remove("hidden");
+
+  document.getElementById("display-name").textContent = currentUser.hoTen || "Người dùng";
+  document.getElementById("display-role").textContent = currentUser.vaiTro || "Thành viên";
+
+  const isParent = isParentUser();
+  document.querySelectorAll(".staff-only").forEach(el => {
+    if (el.classList.contains("nav-btn")) el.classList.toggle("hidden", isParent);
+  });
+  document.querySelectorAll(".parent-only").forEach(el => {
+    if (el.classList.contains("nav-btn")) el.classList.toggle("hidden", !isParent);
+  });
+
+  const attSelect = document.getElementById("att-class-select");
+  const scoreSelect = document.getElementById("score-class-select");
+  attSelect.disabled = false;
+  scoreSelect.disabled = false;
+
+  if (!isParent && currentUser.vaiTro === "GiaoLyVien" && currentUser.lopPhuTrach && currentUser.lopPhuTrach !== "All") {
+    attSelect.value = currentUser.lopPhuTrach;
+    scoreSelect.value = currentUser.lopPhuTrach;
+    attSelect.disabled = true;
+    scoreSelect.disabled = true;
+  }
+
+  document.getElementById("page-title").textContent = isParent
+    ? "Danh Sách Học Sinh"
+    : "Bảng Điều Khiển Giáo Lý";
+
+  switchTab(isParent ? "parent-children" : "overview");
+
+  if (!isDemoWithoutApi && isApiConfigured()) {
+    loadDataByDate(getTodayStr());
+  }
+}
+
+function switchTab(tabName) {
+  if (isParentUser()) {
+    tabName = "parent-children";
+  }
+
+  document.querySelectorAll(".nav-btn").forEach(btn => {
+    btn.classList.toggle("active", btn.getAttribute("data-tab") === tabName);
+  });
+
+  document.querySelectorAll(".tab-panel").forEach(panel => {
+    panel.classList.add("hidden");
+    panel.classList.remove("anim-tab");
+  });
+
+  const activePanel = document.getElementById(`tab-${tabName}`);
+  if (activePanel) {
+    activePanel.classList.remove("hidden");
+    void activePanel.offsetWidth;
+    activePanel.classList.add("anim-tab");
+  }
+}
+
+// ================= TẢI DỮ LIỆU =================
+async function loadDataByDate(dateStr) {
+  if (!isApiConfigured()) return;
+
+  try {
+    const res = await fetch(`${SCRIPT_URL}?action=getData&date=${encodeURIComponent(dateStr)}`);
+    const data = await res.json();
+    if (data.status !== "success") return;
+
+    let studentsList = data.students || [];
+
+    if (isParentUser()) {
+      const allowedIds = String(currentUser.lopPhuTrach || "")
+        .split(",")
+        .map(s => s.trim().toUpperCase())
+        .filter(Boolean);
+
+      studentsList = studentsList.filter(st =>
+        allowedIds.includes(String(st.maHS || "").trim().toUpperCase())
+      );
+      allStudentsData = studentsList;
+      renderParentChildrenView(studentsList);
+      return;
+    }
+
+    allStudentsData = studentsList;
+
+    if (dateStr === getTodayStr() && data.stats) {
+      document.getElementById("stat-students").textContent = data.stats.totalStudents ?? 0;
+      document.getElementById("stat-classes").textContent = data.stats.activeClasses ?? 0;
+      document.getElementById("stat-comat").textContent = data.stats.coMat ?? 0;
+      document.getElementById("stat-vangmat").textContent = data.stats.vangMat ?? 0;
+      document.getElementById("stat-dimuon").textContent = data.stats.diMuon ?? 0;
+    }
+
+    attendanceDraft = {};
+    scoresDraft = {};
+    allStudentsData.forEach(st => {
+      const key = `${st.lop}_${st.maHS}`;
+      attendanceDraft[key] = {
+        trangThai: st.trangThai || "",
+        ghiChu: st.ghiChu || ""
+      };
+      scoresDraft[key] = {
+        lessons: Array.isArray(st.lessons) && st.lessons.length === 30 ? [...st.lessons] : new Array(30).fill(""),
+        tests: Array.isArray(st.tests) && st.tests.length === 3 ? [...st.tests] : ["", "", ""]
+      };
+    });
+
+    renderAttendanceTable();
+    renderScoresTable();
+    renderAllStudentsTable("ALL");
+  } catch (err) {
+    console.error("Lỗi tải dữ liệu:", err);
+  }
+}
+
+// ================= ĐIỂM DANH TRÊN WEB =================
+function renderAttendanceTable() {
+  if (isParentUser()) return;
+  const selectedClass = document.getElementById("att-class-select").value;
+  const tbody = document.getElementById("attendance-table-body");
+  const rows = allStudentsData.filter(s => s.lop === selectedClass);
+
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="4" class="empty-cell">Lớp ${selectedClass} chưa có học sinh.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(st => {
+    const key = `${st.lop}_${st.maHS}`;
+    const cur = attendanceDraft[key] || { trangThai: "", ghiChu: "" };
+    return `
+      <tr>
+        <td><strong>${st.maHS}</strong></td>
+        <td>
+          <span style="color:#64748b;font-size:12px;">${st.tenThanh}</span><br/>
+          <strong>${st.hoTen}</strong>
+        </td>
+        <td>
+          <div class="status-group">
+            <button type="button" class="st-btn ${cur.trangThai === "CoMat" ? "active-present" : ""}" onclick="selectStatus('${key}','CoMat')">✅ Có mặt</button>
+            <button type="button" class="st-btn ${cur.trangThai === "VangMat" ? "active-absent" : ""}" onclick="selectStatus('${key}','VangMat')">❌ Vắng</button>
+            <button type="button" class="st-btn ${cur.trangThai === "DiMuon" ? "active-late" : ""}" onclick="selectStatus('${key}','DiMuon')">⏰ Trễ</button>
+          </div>
+        </td>
+        <td>
+          <input type="text" class="note-input" placeholder="Ghi chú..." value="${cur.ghiChu || ""}" oninput="updateNote('${key}', this.value)" />
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function selectStatus(key, status) {
+  if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", ghiChu: "" };
+  attendanceDraft[key].trangThai = status;
+  renderAttendanceTable();
+}
+
+function updateNote(key, note) {
+  if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", ghiChu: "" };
+  attendanceDraft[key].ghiChu = note;
+}
+
+function markAllPresent() {
+  const selectedClass = document.getElementById("att-class-select").value;
+  allStudentsData.filter(s => s.lop === selectedClass).forEach(st => {
+    const key = `${st.lop}_${st.maHS}`;
+    if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", ghiChu: "" };
+    attendanceDraft[key].trangThai = "CoMat";
+  });
+  renderAttendanceTable();
+}
+
+async function saveAttendance() {
+  if (isParentUser() || !isApiConfigured()) return;
+  const date = document.getElementById("att-date").value;
+  const lop = document.getElementById("att-class-select").value;
+  const btn = document.getElementById("btn-save-att");
+
+  const records = allStudentsData.filter(s => s.lop === lop).map(st => {
+    const key = `${st.lop}_${st.maHS}`;
+    const d = attendanceDraft[key] || {};
+    return {
+      maHS: st.maHS,
+      tenThanh: st.tenThanh || "",
+      hoTen: st.hoTen || "",
+      trangThai: d.trangThai || "",
+      ghiChu: d.ghiChu || ""
+    };
+  });
+
+  btn.disabled = true;
+  btn.innerHTML = '<span>Đang lưu...</span>';
+
+  try {
+    const res = await fetch(SCRIPT_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "saveBulkAttendance",
+        date,
+        lop,
+        records,
+        nguoiDiemDanh: currentUser.hoTen
+      })
+    });
+    const data = await res.json();
+    if (data.status === "success") {
+      alert(`✅ Đã lưu điểm danh lớp ${lop} ngày ${date.split("-").reverse().join("/")}`);
+      loadDataByDate(date);
+    } else {
+      alert(data.message || "Lưu điểm danh thất bại.");
+    }
+  } catch (err) {
+    alert("Lỗi kết nối khi lưu điểm danh.");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu điểm danh';
+  }
+}
+
+// ================= ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA) =================
+function calcAverage(lessons, tests) {
+  const nums = [...(lessons || []), ...(tests || [])]
+    .map(Number)
+    .filter(n => !Number.isNaN(n) && n !== "");
+  if (nums.length === 0) return "-";
+  return (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1);
+}
+
+function renderScoresTable() {
+  if (isParentUser()) return;
+  const selectedClass = document.getElementById("score-class-select").value;
+  const viewMode = document.getElementById("score-view-mode").value;
+  const thead = document.getElementById("scores-thead");
+  const tbody = document.getElementById("scores-tbody");
+  const rows = allStudentsData.filter(s => s.lop === selectedClass);
+
+  if (viewMode === "tests") {
+    thead.innerHTML = `
+      <tr>
+        <th>Mã HS</th>
+        <th>Tên Thánh & Họ Tên</th>
+        <th>KT Lần 1</th>
+        <th>KT Lần 2</th>
+        <th>KT Lần 3</th>
+        <th>TB 30 Bài</th>
+        <th>ĐTB Chung</th>
+      </tr>
+    `;
+  } else {
+    let cols = "";
+    for (let i = 1; i <= 30; i++) cols += `<th>B${i}</th>`;
+    thead.innerHTML = `<tr><th>Mã HS</th><th>Tên Thánh & Họ Tên</th>${cols}</tr>`;
+  }
+
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="${viewMode === "tests" ? 7 : 32}" class="empty-cell">Chưa có học sinh để nhập điểm.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(st => {
+    const key = `${st.lop}_${st.maHS}`;
+    if (!scoresDraft[key]) {
+      scoresDraft[key] = { lessons: new Array(30).fill(""), tests: ["", "", ""] };
+    }
+    const d = scoresDraft[key];
+
+    if (viewMode === "tests") {
+      const lessonNums = d.lessons.map(Number).filter(n => !Number.isNaN(n) && n !== "");
+      const avgL = lessonNums.length ? (lessonNums.reduce((a, b) => a + b, 0) / lessonNums.length).toFixed(1) : "-";
+      const avgAll = calcAverage(d.lessons, d.tests);
+
+      return `
+        <tr>
+          <td><strong>${st.maHS}</strong></td>
+          <td><span style="color:#64748b;font-size:12px;">${st.tenThanh}</span><br/><strong>${st.hoTen}</strong></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" value="${d.tests[0]}" onchange="updateTestScore('${key}',0,this.value)" /></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" value="${d.tests[1]}" onchange="updateTestScore('${key}',1,this.value)" /></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" value="${d.tests[2]}" onchange="updateTestScore('${key}',2,this.value)" /></td>
+          <td><strong>${avgL}</strong></td>
+          <td><span class="avg-badge">${avgAll}</span></td>
+        </tr>
+      `;
+    }
+
+    let cells = `<td><strong>${st.maHS}</strong></td><td><strong>${st.hoTen}</strong></td>`;
+    for (let i = 0; i < 30; i++) {
+      cells += `<td><input type="number" step="0.5" min="0" max="10" class="score-input" value="${d.lessons[i]}" onchange="updateLessonScore('${key}',${i},this.value)" /></td>`;
+    }
+    return `<tr>${cells}</tr>`;
+  }).join("");
+}
+
+function updateTestScore(key, idx, val) {
+  scoresDraft[key].tests[idx] = val === "" ? "" : Number(val);
+  renderScoresTable();
+}
+
+function updateLessonScore(key, idx, val) {
+  scoresDraft[key].lessons[idx] = val === "" ? "" : Number(val);
+}
+
+async function saveScores() {
+  if (isParentUser() || !isApiConfigured()) return;
+  const lop = document.getElementById("score-class-select").value;
+  const btn = document.getElementById("btn-save-scores");
+
+  const scores = allStudentsData.filter(s => s.lop === lop).map(st => {
+    const key = `${st.lop}_${st.maHS}`;
+    const d = scoresDraft[key] || { lessons: new Array(30).fill(""), tests: ["", "", ""] };
+    return {
+      maHS: st.maHS,
+      tenThanh: st.tenThanh || "",
+      hoTen: st.hoTen || "",
+      lessons: d.lessons,
+      tests: d.tests
+    };
+  });
+
+  btn.disabled = true;
+  btn.innerHTML = '<span>Đang lưu...</span>';
+
+  try {
+    const res = await fetch(SCRIPT_URL, {
+      method: "POST",
+      body: JSON.stringify({ action: "saveScores", lop, scores })
+    });
+    const data = await res.json();
+    if (data.status === "success") {
+      alert(`✅ Đã lưu điểm cho ${lop}`);
+      loadDataByDate(document.getElementById("att-date").value);
+    } else {
+      alert(data.message || "Lưu điểm thất bại.");
+    }
+  } catch (err) {
+    alert("Lỗi kết nối khi lưu bảng điểm.");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu bảng điểm';
+  }
+}
+
+// ================= DANH SÁCH THIẾU NHI =================
+function renderAllStudentsTable(filterClass) {
+  if (isParentUser()) return;
+  const tbody = document.getElementById("all-students-body");
+  const rows = filterClass === "ALL" ? allStudentsData : allStudentsData.filter(s => s.lop === filterClass);
+
+  if (rows.length === 0) {
+    tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = rows.map(st => `
+    <tr>
+      <td><strong>${st.maHS}</strong></td>
+      <td><span class="kpi-tag teal">${st.lop}</span></td>
+      <td>${st.tenThanh}</td>
+      <td><strong>${st.hoTen}</strong></td>
+      <td>${st.ngaySinh}</td>
+      <td>${st.phuHuynh}</td>
+    </tr>
+  `).join("");
+}
+
+// ================= GIAO DIỆN PHỤ HUYNH =================
+function statusPill(st) {
+  if (st === "CoMat") return '<span class="pill ok">✅ Có mặt</span>';
+  if (st === "VangMat") return '<span class="pill bad">❌ Vắng mặt</span>';
+  if (st === "DiMuon") return '<span class="pill warn">⏰ Đi muộn</span>';
+  return '<span class="pill none">Chưa điểm danh</span>';
+}
+
+function renderParentChildrenView(list) {
+  const box = document.getElementById("parent-children-container");
+  if (!list || list.length === 0) {
+    box.innerHTML = '<div class="panel-card empty-cell">Tài khoản chưa liên kết với học sinh nào.</div>';
+    return;
+  }
+
+  box.innerHTML = list.map(child => {
+    const sum = child.attendanceSummary || { coMat: 0, vangMat: 0, diMuon: 0, logs: [] };
+    const lessons = Array.isArray(child.lessons) ? child.lessons : new Array(30).fill("");
+    const tests = Array.isArray(child.tests) ? child.tests : ["", "", ""];
+    const avgAll = calcAverage(lessons, tests);
+
+    const logsHtml = (sum.logs || []).slice(-5).reverse().map(item => `
+      <div class="log-item">
+        <strong>${item.date}</strong>
+        ${statusPill(item.trangThai)}
+        ${item.ghiChu ? `<span style="color:#64748b;">(${item.ghiChu})</span>` : ""}
+      </div>
+    `).join("");
+
+    const lessonsHtml = lessons.map((v, i) => `
+      <div class="lesson-cell"><span>B${i + 1}</span><strong>${v === "" ? "-" : v}</strong></div>
+    `).join("");
+
+    return `
+      <div class="panel-card">
+        <div class="child-top">
+          <div>
+            <span class="kpi-tag teal">${child.lop} • Mã HS: ${child.maHS}</span>
+            <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen}</h3>
+            <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
+          </div>
+          <div class="child-avg"><span>ĐTB Chung</span><strong>${avgAll}</strong></div>
+        </div>
+
+        <div class="sec-label">Chuyên cần</div>
+        <div class="child-att-grid">
+          <div class="mini-stat ok"><span>Đi học đầy đủ</span><strong>${sum.coMat}</strong></div>
+          <div class="mini-stat bad"><span>Vắng mặt</span><strong>${sum.vangMat}</strong></div>
+          <div class="mini-stat warn"><span>Đi muộn</span><strong>${sum.diMuon}</strong></div>
+          <div class="mini-stat neutral"><span>Hôm nay</span><div style="margin-top:6px;">${statusPill(child.trangThai)}</div></div>
+        </div>
+        ${logsHtml ? `<div class="logs-box">${logsHtml}</div>` : ""}
+
+        <div class="sec-label">3 Lần Kiểm tra</div>
+        <div class="tests-grid">
+          <div class="test-cell"><span>KT 1</span><strong>${tests[0] === "" ? "-" : tests[0]}</strong></div>
+          <div class="test-cell"><span>KT 2</span><strong>${tests[1] === "" ? "-" : tests[1]}</strong></div>
+          <div class="test-cell"><span>KT 3</span><strong>${tests[2] === "" ? "-" : tests[2]}</strong></div>
+        </div>
+
+        <div class="sec-label">30 Bài học</div>
+        <div class="lessons-grid">${lessonsHtml}</div>
+      </div>
+    `;
+  }).join("");
+}

@@ -756,7 +756,8 @@ function renderAllStudentsTable(filterClass) {
 
   tbody.innerHTML = rows.map(st => {
     const key = `${st.lop}_${st.maHS}`;
-    const evalVal = evaluationsDraft[key] || "DangHoc";
+    const rawEval = evaluationsDraft[key] || st.ketQuaCuoiNam || "DangHoc";
+    const evalVal = (rawEval === "LenLop" || rawEval === "OLai" || rawEval === "DangHoc") ? rawEval : "DangHoc";
     const editable = canEditStudentEvaluation(st.lop);
     const evalClass = evalVal === "LenLop" ? "eval-pass" : (evalVal === "OLai" ? "eval-repeat" : "");
 

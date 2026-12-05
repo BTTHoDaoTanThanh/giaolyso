@@ -9,6 +9,8 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
   <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
 <body>
 
@@ -72,7 +74,7 @@
         />
         <div class="brand-info">
           <strong>Họ Đạo Tân Thành</strong>
-          <span>Cổng Giáo Lý</span>
+          <span>Cổng Thông Tin Điện Tử</span>
         </div>
       </div>
 
@@ -88,7 +90,7 @@
         </button>
         <button type="button" class="nav-btn staff-only" data-tab="scores">
           <i class="fa-solid fa-star"></i>
-          <span>Điểm Số (30 bài & 3 KT)</span>
+          <span>Điểm Số (30 Bài & 3 KT)</span>
         </button>
         <button type="button" class="nav-btn staff-only" data-tab="students">
           <i class="fa-solid fa-users"></i>
@@ -96,7 +98,7 @@
         </button>
         <button type="button" class="nav-btn parent-only hidden" data-tab="parent-children">
           <i class="fa-solid fa-child-reaching"></i>
-          <span>Danh sách học sinh</span>
+          <span>Danh Sách Thiếu Nhi</span>
         </button>
       </nav>
     </aside>
@@ -137,7 +139,7 @@
           <div class="kpi-card">
             <div class="kpi-head">
               <span class="kpi-icon teal"><i class="fa-solid fa-chalkboard-user"></i></span>
-              <span class="kpi-tag teal">Hoạt động</span>
+              <span class="kpi-tag teal">Hoạt Động</span>
             </div>
             <div class="kpi-label">Lớp Học</div>
             <div class="kpi-num" id="stat-classes">0</div>
@@ -160,7 +162,7 @@
             <div class="today-icon"><i class="fa-solid fa-calendar-check"></i></div>
             <div>
               <h3>Điểm danh hôm nay (<span id="today-label">--/--/----</span>)</h3>
-              <p>Tình hình tham dự của thiếu nhi toàn bộ các lớp</p>
+              <p>Tình hình tham dự của các em Thiếu Nhi</p>
               <button type="button" class="btn-soft" onclick="switchTab('attendance')">
                 <i class="fa-solid fa-pen-to-square"></i> Điểm danh ngay trên Web
               </button>
@@ -211,8 +213,11 @@
             </div>
 
             <div class="toolbar-btns">
+              <button type="button" id="btn-toggle-qr" class="btn-outline" onclick="toggleQrScanner()">
+                <i class="fa-solid fa-qrcode"></i> Quét Mã QR
+              </button>
               <button type="button" class="btn-outline" onclick="markAllPresent()">
-                <i class="fa-solid fa-check-double"></i> Tất Cả Có mặt
+                <i class="fa-solid fa-check-double"></i> Tất Cả Có Mặt
               </button>
               <button type="button" id="btn-save-att" class="btn-grad" onclick="saveAttendance()">
                 <i class="fa-solid fa-floppy-disk"></i> Lưu Điểm Danh
@@ -220,18 +225,31 @@
             </div>
           </div>
 
+          <!-- KHUNG QUÉT MÃ QR -->
+          <div id="qr-scanner-box" class="qr-scanner-box hidden">
+            <div class="qr-scanner-head">
+              <div>
+                <strong><i class="fa-solid fa-camera"></i> Quét Mã QR Điểm Danh</strong>
+                <p id="qr-scan-status">Đưa mã QR của học sinh vào khung camera để điểm danh.</p>
+              </div>
+              <button type="button" class="btn-outline" onclick="stopQrScanner()">Tắt camera</button>
+            </div>
+            <div id="qr-reader" class="qr-reader"></div>
+          </div>
+
           <div class="table-wrap">
             <table>
               <thead>
                 <tr>
-                  <th>Mã HS</th>
+                  <th>Mã</th>
                   <th>Tên Thánh & Họ Tên</th>
-                  <th>Trạng thái</th>
-                  <th>Ghi chú</th>
+                  <th>Trạng Thái</th>
+                  <th>Giờ Điểm Danh</th>
+                  <th>Ghi Chú</th>
                 </tr>
               </thead>
               <tbody id="attendance-table-body">
-                <tr><td colspan="4" class="empty-cell">Chưa Có Dữ Liệu Thiếu Nhi.</td></tr>
+                <tr><td colspan="5" class="empty-cell">Chưa Có Dữ Liệu Thiếu Nhi.</td></tr>
               </tbody>
             </table>
           </div>
@@ -269,7 +287,7 @@
 
             <div class="toolbar-btns">
               <button type="button" id="btn-save-scores" class="btn-grad" onclick="saveScores()">
-                <i class="fa-solid fa-floppy-disk"></i> Lưu bảng điểm
+                <i class="fa-solid fa-floppy-disk"></i> Lưu Bảng Điểm
               </button>
             </div>
           </div>
@@ -307,16 +325,17 @@
             <table>
               <thead>
                 <tr>
-                  <th>Mã HS</th>
+                  <th>Mã</th>
                   <th>Lớp</th>
                   <th>Tên Thánh</th>
                   <th>Họ và Tên</th>
                   <th>Ngày sinh</th>
                   <th>Phụ Huynh</th>
+                  <th>Mã QR</th>
                 </tr>
               </thead>
               <tbody id="all-students-body">
-                <tr><td colspan="6" class="empty-cell">Chưa Có Dữ Liệu Thiếu Nhi.</td></tr>
+                <tr><td colspan="7" class="empty-cell">Chưa Có Dữ Liệu Thiếu Nhi.</td></tr>
               </tbody>
             </table>
           </div>
@@ -327,6 +346,24 @@
       <section id="tab-parent-children" class="tab-panel parent-only hidden anim-tab">
         <div id="parent-children-container" class="parent-list"></div>
       </section>
+    </div>
+  </div>
+
+  <!-- MODAL XEM & TẢI MÃ QR HỌC SINH -->
+  <div id="qr-modal" class="qr-modal hidden" onclick="closeQrModal(event)">
+    <div class="qr-modal-card anim-pop" onclick="event.stopPropagation()">
+      <button type="button" class="qr-close-btn" onclick="closeQrModal()">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <span class="kpi-tag teal" id="qr-modal-class">LOP 1</span>
+      <h3 id="qr-modal-name">Tên Thánh - Họ Tên</h3>
+      <p id="qr-modal-id">Mã: L101</p>
+      <div id="qr-canvas-box" class="qr-canvas-box"></div>
+      <div class="qr-modal-actions">
+        <button type="button" class="btn-grad" onclick="downloadCurrentQr()">
+          <i class="fa-solid fa-download"></i> Tải ảnh QR
+        </button>
+      </div>
     </div>
   </div>
 

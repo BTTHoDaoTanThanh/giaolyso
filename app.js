@@ -1,16 +1,27 @@
 // DÁN LINK WEB APP GOOGLE APPS SCRIPT CỦA EM VÀO ĐÂY:
-// Ví dụ: const SCRIPT_URL = "https://script.google.com/macros/s/AKfycb.../exec";
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwHtbRAXxbAkKQH3vQR1XWGZD8m4kD5vFI2kSbcISM-xuOrTsznVZRbIM-N1tnk8xGBGw/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzSr5HkfFESlUHRai68NXTzRsvw82k4cTul9V9Sz62UrTAbVC6cXZZ0zviutcqReXDb8A/exec";
 
 let currentUser = null;
 let allStudentsData = [];
 let attendanceDraft = {};
 let scoresDraft = {};
+let qrScannerInstance = null;
+let lastScannedCode = "";
+let lastScanTime = 0;
+let currentQrStudent = null;
 
 function getTodayStr() {
   const now = new Date();
   const offset = now.getTimezoneOffset() * 60000;
   return new Date(now - offset).toISOString().split("T")[0];
+}
+
+function getNowTimeHMS() {
+  const now = new Date();
+  const hh = String(now.getHours()).padStart(2, "0");
+  const mm = String(now.getMinutes()).padStart(2, "0");
+  const ss = String(now.getSeconds()).padStart(2, "0");
+  return `${hh}:${mm}:${ss}`;
 }
 
 function isApiConfigured() {
@@ -19,6 +30,10 @@ function isApiConfigured() {
 
 function isParentUser() {
   return String(currentUser?.vaiTro || "").trim().toLowerCase() === "phuhuynh";
+}
+
+function isAbsentStatus(st) {
+  return st === "VangMat" || st === "VangPhep" || st === "VangKhongPhep";
 }
 
 document.addEventListener("DOMContentLoaded", () => {
@@ -41,6 +56,7 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("filter-student-class")?.addEventListener("change", e => renderAllStudentsTable(e.target.value));
 
   document.getElementById("btn-logout")?.addEventListener("click", () => {
+    stopQrScanner();
     localStorage.removeItem("tanthanh_user");
     sessionStorage.removeItem("tanthanh_user");
     currentUser = null;
@@ -59,7 +75,7 @@ document.addEventListener("DOMContentLoaded", () => {
   }
 });
 
-// ================= ĐĂNG NHẬP BẰNG TÊN ĐĂNG NHẬP =================
+// ================= ĐĂNG NHẬP =================
 document.getElementById("login-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const username = document.getElementById("username").value.trim();
@@ -149,6 +165,9 @@ function openDashboard(isDemoWithoutApi = false) {
 }
 
 function switchTab(tabName) {
+  if (tabName !== "attendance") {
+    stopQrScanner();
+  }
   if (isParentUser()) {
     tabName = "parent-children";
   }
@@ -211,6 +230,7 @@ async function loadDataByDate(dateStr) {
       const key = `${st.lop}_${st.maHS}`;
       attendanceDraft[key] = {
         trangThai: st.trangThai || "",
+        gioDiemDanh: st.gioDiemDanh || "",
         ghiChu: st.ghiChu || ""
       };
       scoresDraft[key] = {
@@ -227,7 +247,7 @@ async function loadDataByDate(dateStr) {
   }
 }
 
-// ================= ĐIỂM DANH TRÊN WEB =================
+// ================= ĐIỂM DANH + VẮNG (PHÉP / KHÔNG PHÉP) + GIỜ PHÚT GIÂY =================
 function renderAttendanceTable() {
   if (isParentUser()) return;
   const selectedClass = document.getElementById("att-class-select").value;
@@ -235,13 +255,15 @@ function renderAttendanceTable() {
   const rows = allStudentsData.filter(s => s.lop === selectedClass);
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="4" class="empty-cell">Lớp ${selectedClass} chưa có học sinh.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Lớp ${selectedClass} chưa có học sinh.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = rows.map(st => {
     const key = `${st.lop}_${st.maHS}`;
-    const cur = attendanceDraft[key] || { trangThai: "", ghiChu: "" };
+    const cur = attendanceDraft[key] || { trangThai: "", gioDiemDanh: "", ghiChu: "" };
+    const absentActive = isAbsentStatus(cur.trangThai);
+
     return `
       <tr>
         <td><strong>${st.maHS}</strong></td>
@@ -252,9 +274,18 @@ function renderAttendanceTable() {
         <td>
           <div class="status-group">
             <button type="button" class="st-btn ${cur.trangThai === "CoMat" ? "active-present" : ""}" onclick="selectStatus('${key}','CoMat')">✅ Có mặt</button>
-            <button type="button" class="st-btn ${cur.trangThai === "VangMat" ? "active-absent" : ""}" onclick="selectStatus('${key}','VangMat')">❌ Vắng</button>
+            <button type="button" class="st-btn ${absentActive ? "active-absent" : ""}" onclick="selectStatus('${key}','VangPhep')">❌ Vắng</button>
+            ${absentActive ? `
+              <span class="sub-status-group">
+                <button type="button" class="st-btn sub-btn ${cur.trangThai === "VangPhep" ? "active-excused" : ""}" onclick="selectStatus('${key}','VangPhep')">Phép</button>
+                <button type="button" class="st-btn sub-btn ${cur.trangThai === "VangKhongPhep" ? "active-unexcused" : ""}" onclick="selectStatus('${key}','VangKhongPhep')">Không phép</button>
+              </span>
+            ` : ""}
             <button type="button" class="st-btn ${cur.trangThai === "DiMuon" ? "active-late" : ""}" onclick="selectStatus('${key}','DiMuon')">⏰ Trễ</button>
           </div>
+        </td>
+        <td>
+          <span class="time-badge">${cur.gioDiemDanh || "--:--:--"}</span>
         </td>
         <td>
           <input type="text" class="note-input" placeholder="Ghi chú..." value="${cur.ghiChu || ""}" oninput="updateNote('${key}', this.value)" />
@@ -264,23 +295,26 @@ function renderAttendanceTable() {
   }).join("");
 }
 
-function selectStatus(key, status) {
-  if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", ghiChu: "" };
+function selectStatus(key, status, customTime = null) {
+  if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", gioDiemDanh: "", ghiChu: "" };
   attendanceDraft[key].trangThai = status;
+  attendanceDraft[key].gioDiemDanh = customTime || getNowTimeHMS();
   renderAttendanceTable();
 }
 
 function updateNote(key, note) {
-  if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", ghiChu: "" };
+  if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", gioDiemDanh: "", ghiChu: "" };
   attendanceDraft[key].ghiChu = note;
 }
 
 function markAllPresent() {
   const selectedClass = document.getElementById("att-class-select").value;
+  const nowTime = getNowTimeHMS();
   allStudentsData.filter(s => s.lop === selectedClass).forEach(st => {
     const key = `${st.lop}_${st.maHS}`;
-    if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", ghiChu: "" };
+    if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", gioDiemDanh: "", ghiChu: "" };
     attendanceDraft[key].trangThai = "CoMat";
+    attendanceDraft[key].gioDiemDanh = nowTime;
   });
   renderAttendanceTable();
 }
@@ -290,6 +324,7 @@ async function saveAttendance() {
   const date = document.getElementById("att-date").value;
   const lop = document.getElementById("att-class-select").value;
   const btn = document.getElementById("btn-save-att");
+  const nowFallback = getNowTimeHMS();
 
   const records = allStudentsData.filter(s => s.lop === lop).map(st => {
     const key = `${st.lop}_${st.maHS}`;
@@ -299,6 +334,7 @@ async function saveAttendance() {
       tenThanh: st.tenThanh || "",
       hoTen: st.hoTen || "",
       trangThai: d.trangThai || "",
+      gioDiemDanh: d.trangThai ? (d.gioDiemDanh || nowFallback) : "",
       ghiChu: d.ghiChu || ""
     };
   });
@@ -332,6 +368,126 @@ async function saveAttendance() {
   }
 }
 
+// ================= QUÉT MÃ QR & TẠO MÃ QR HỌC SINH =================
+async function toggleQrScanner() {
+  const box = document.getElementById("qr-scanner-box");
+  if (!box.classList.contains("hidden")) {
+    await stopQrScanner();
+    return;
+  }
+
+  if (typeof Html5Qrcode === "undefined") {
+    alert("Thư viện quét QR chưa tải được. Kiểm tra kết nối mạng.");
+    return;
+  }
+
+  box.classList.remove("hidden");
+  document.getElementById("qr-scan-status").textContent = "Đang bật camera...";
+
+  try {
+    qrScannerInstance = new Html5Qrcode("qr-reader");
+    await qrScannerInstance.start(
+      { facingMode: "environment" },
+      { fps: 10, qrbox: { width: 220, height: 220 } },
+      (decodedText) => handleQrDecoded(decodedText),
+      () => {}
+    );
+    document.getElementById("qr-scan-status").textContent = "Sẵn sàng quét: đưa mã QR của học sinh vào khung.";
+  } catch (err) {
+    document.getElementById("qr-scan-status").textContent = "Không mở được camera. Hãy cấp quyền camera cho trình duyệt.";
+  }
+}
+
+async function stopQrScanner() {
+  const box = document.getElementById("qr-scanner-box");
+  if (qrScannerInstance) {
+    try {
+      await qrScannerInstance.stop();
+      await qrScannerInstance.clear();
+    } catch (_) {}
+    qrScannerInstance = null;
+  }
+  box?.classList.add("hidden");
+}
+
+function handleQrDecoded(rawText) {
+  const clean = String(rawText || "").trim();
+  const nowMs = Date.now();
+  if (!clean || (clean === lastScannedCode && nowMs - lastScanTime < 2000)) return;
+  lastScannedCode = clean;
+  lastScanTime = nowMs;
+
+  const parts = clean.split("|").map(s => s.trim());
+  const targetLop = parts.length >= 2 ? parts[0].toUpperCase() : "";
+  const targetMaHS = (parts.length >= 2 ? parts[1] : parts[0]).toUpperCase();
+
+  const student = allStudentsData.find(s => {
+    const sameId = String(s.maHS || "").trim().toUpperCase() === targetMaHS;
+    const sameClass = !targetLop || String(s.lop || "").trim().toUpperCase() === targetLop;
+    return sameId && sameClass;
+  });
+
+  const statusEl = document.getElementById("qr-scan-status");
+  if (!student) {
+    statusEl.textContent = `Không tìm thấy học sinh cho mã QR: ${clean}`;
+    return;
+  }
+
+  const attSelect = document.getElementById("att-class-select");
+  if (!attSelect.disabled && attSelect.value !== student.lop) {
+    attSelect.value = student.lop;
+  }
+
+  const scanTime = getNowTimeHMS();
+  const key = `${student.lop}_${student.maHS}`;
+  if (!attendanceDraft[key]) attendanceDraft[key] = { trangThai: "", gioDiemDanh: "", ghiChu: "" };
+  attendanceDraft[key].trangThai = "CoMat";
+  attendanceDraft[key].gioDiemDanh = scanTime;
+
+  renderAttendanceTable();
+  statusEl.textContent = `✅ Đã điểm danh Có mặt: ${student.tenThanh ? student.tenThanh + " " : ""}${student.hoTen} (${student.maHS}) lúc ${scanTime}`;
+}
+
+function openStudentQrModal(lop, maHS) {
+  const st = allStudentsData.find(s => s.lop === lop && s.maHS === maHS);
+  if (!st) return;
+
+  currentQrStudent = st;
+  document.getElementById("qr-modal-class").textContent = st.lop;
+  document.getElementById("qr-modal-name").textContent = `${st.tenThanh ? st.tenThanh + " " : ""}${st.hoTen}`;
+  document.getElementById("qr-modal-id").textContent = `Mã: ${st.maHS}`;
+
+  const qrBox = document.getElementById("qr-canvas-box");
+  qrBox.innerHTML = "";
+  new QRCode(qrBox, {
+    text: `${st.lop}|${st.maHS}`,
+    width: 190,
+    height: 190,
+    correctLevel: QRCode.CorrectLevel.M
+  });
+
+  document.getElementById("qr-modal").classList.remove("hidden");
+}
+
+function closeQrModal(e) {
+  if (e && e.target !== document.getElementById("qr-modal")) return;
+  document.getElementById("qr-modal").classList.add("hidden");
+}
+
+function downloadCurrentQr() {
+  if (!currentQrStudent) return;
+  const box = document.getElementById("qr-canvas-box");
+  const img = box.querySelector("img");
+  const canvas = box.querySelector("canvas");
+  const dataUrl = img ? img.src : (canvas ? canvas.toDataURL("image/png") : "");
+  if (!dataUrl) return;
+
+  const a = document.createElement("a");
+  a.href = dataUrl;
+  a.download = `QR_${currentQrStudent.lop}_${currentQrStudent.maHS}.png`;
+  a.click();
+}
+
 // ================= ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA) =================
 function calcAverage(lessons, tests) {
   const nums = [...(lessons || []), ...(tests || [])]
@@ -352,7 +508,7 @@ function renderScoresTable() {
   if (viewMode === "tests") {
     thead.innerHTML = `
       <tr>
-        <th>Mã HS</th>
+        <th>Mã</th>
         <th>Tên Thánh & Họ Tên</th>
         <th>KT Lần 1</th>
         <th>KT Lần 2</th>
@@ -364,7 +520,7 @@ function renderScoresTable() {
   } else {
     let cols = "";
     for (let i = 1; i <= 30; i++) cols += `<th>B${i}</th>`;
-    thead.innerHTML = `<tr><th>Mã HS</th><th>Tên Thánh & Họ Tên</th>${cols}</tr>`;
+    thead.innerHTML = `<tr><th>Mã</th><th>Tên Thánh & Họ Tên</th>${cols}</tr>`;
   }
 
   if (rows.length === 0) {
@@ -461,18 +617,23 @@ function renderAllStudentsTable(filterClass) {
   const rows = filterClass === "ALL" ? allStudentsData : allStudentsData.filter(s => s.lop === filterClass);
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="6" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>`;
     return;
   }
 
   tbody.innerHTML = rows.map(st => `
     <tr>
       <td><strong>${st.maHS}</strong></td>
-      <td><span class="kpi-tag teal">${st.lop}</span></td>
+      <td>${st.lop}</td>
       <td>${st.tenThanh}</td>
       <td><strong>${st.hoTen}</strong></td>
       <td>${st.ngaySinh}</td>
       <td>${st.phuHuynh}</td>
+      <td>
+        <button type="button" class="btn-qr-mini" onclick="openStudentQrModal('${st.lop}','${st.maHS}')">
+          <i class="fa-solid fa-qrcode"></i> Mã QR
+        </button>
+      </td>
     </tr>
   `).join("");
 }
@@ -480,6 +641,8 @@ function renderAllStudentsTable(filterClass) {
 // ================= GIAO DIỆN PHỤ HUYNH =================
 function statusPill(st) {
   if (st === "CoMat") return '<span class="pill ok">✅ Có mặt</span>';
+  if (st === "VangPhep") return '<span class="pill bad">❌ Vắng có phép</span>';
+  if (st === "VangKhongPhep") return '<span class="pill bad">❌ Vắng không phép</span>';
   if (st === "VangMat") return '<span class="pill bad">❌ Vắng mặt</span>';
   if (st === "DiMuon") return '<span class="pill warn">⏰ Đi muộn</span>';
   return '<span class="pill none">Chưa điểm danh</span>';
@@ -501,6 +664,7 @@ function renderParentChildrenView(list) {
     const logsHtml = (sum.logs || []).slice(-5).reverse().map(item => `
       <div class="log-item">
         <strong>${item.date}</strong>
+        ${item.gioDiemDanh ? `<span class="time-badge">${item.gioDiemDanh}</span>` : ""}
         ${statusPill(item.trangThai)}
         ${item.ghiChu ? `<span style="color:#64748b;">(${item.ghiChu})</span>` : ""}
       </div>
@@ -514,7 +678,7 @@ function renderParentChildrenView(list) {
       <div class="panel-card">
         <div class="child-top">
           <div>
-            <span class="kpi-tag teal">${child.lop} • Mã HS: ${child.maHS}</span>
+            <span class="kpi-tag teal">${child.lop} • Mã: ${child.maHS}</span>
             <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen}</h3>
             <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
           </div>

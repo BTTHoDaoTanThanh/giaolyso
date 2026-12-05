@@ -301,24 +301,29 @@
         </div>
       </section>
 
-      <!-- TAB 4: DANH SÁCH THIẾU NHI -->
+<!-- TAB 4: DANH SÁCH THIẾU NHI -->
       <section id="tab-students" class="tab-panel staff-only hidden anim-tab">
         <div class="panel-card">
           <div class="toolbar">
             <h3>Danh Sách Thiếu Nhi</h3>
-            <select id="filter-student-class" class="control">
-              <option value="ALL">Tất Cả Các Lớp</option>
-              <option value="KHAI TAM">Khai Tâm</option>
-              <option value="LOP 1">Lớp 1</option>
-              <option value="LOP 2">Lớp 2</option>
-              <option value="LOP 3">Lớp 3</option>
-              <option value="LOP 4">Lớp 4</option>
-              <option value="LOP 5">Lớp 5</option>
-              <option value="LOP 6">Lớp 6</option>
-              <option value="LOP 7">Lớp 7</option>
-              <option value="LOP 8">Lớp 8</option>
-              <option value="LOP 9">Lớp 9</option>
-            </select>
+            <div class="toolbar-btns">
+              <select id="filter-student-class" class="control">
+                <option value="ALL">Tất Cả Các lớp</option>
+                <option value="KHAI TAM">Khai Tâm</option>
+                <option value="LOP 1">Lớp 1</option>
+                <option value="LOP 2">Lớp 2</option>
+                <option value="LOP 3">Lớp 3</option>
+                <option value="LOP 4">Lớp 4</option>
+                <option value="LOP 5">Lớp 5</option>
+                <option value="LOP 6">Lớp 6</option>
+                <option value="LOP 7">Lớp 7</option>
+                <option value="LOP 8">Lớp 8</option>
+                <option value="LOP 9">Lớp 9</option>
+              </select>
+              <button type="button" id="btn-save-evaluations" class="btn-grad" onclick="saveEvaluations()">
+                <i class="fa-solid fa-floppy-disk"></i> Lưu đánh giá
+              </button>
+            </div>
           </div>
 
           <div class="table-wrap">
@@ -331,11 +336,12 @@
                   <th>Họ và Tên</th>
                   <th>Ngày sinh</th>
                   <th>Phụ Huynh</th>
+                  <th>Đánh giá cuối năm</th>
                   <th>Mã QR</th>
                 </tr>
               </thead>
               <tbody id="all-students-body">
-                <tr><td colspan="7" class="empty-cell">Chưa Có Dữ Liệu Thiếu Nhi.</td></tr>
+                <tr><td colspan="8" class="empty-cell">Chưa có dữ liệu Thiếu Nhi.</td></tr>
               </tbody>
             </table>
           </div>

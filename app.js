@@ -11,26 +11,49 @@ let lastScanTime = 0;
 let currentQrStudent = null;
 let audioCtx = null;
 
-function playScanBeep(success = true) {
+function unlockScanAudio() {
   try {
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) return;
-    if (!audioCtx) audioCtx = new AudioContextClass();
-    if (audioCtx.state === "suspended") audioCtx.resume();
+    if (!AudioContextClass) return null;
+    if (!audioCtx) {
+      audioCtx = new AudioContextClass();
+    }
+    if (audioCtx.state === "suspended") {
+      audioCtx.resume();
+    }
+    // Phát 1 xung im lặng cực ngắn để đánh thức bộ giải mã âm thanh trên iOS/Android
+    const buffer = audioCtx.createBuffer(1, 1, 22050);
+    const source = audioCtx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(audioCtx.destination);
+    source.start(0);
+    return audioCtx;
+  } catch (_) {
+    return null;
+  }
+}
 
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-    osc.type = "sine";
-    osc.frequency.value = success ? 1046.5 : 320; // Tiếng bíp cao khi quét trúng, trầm hơn nếu mã không khớp
+function playScanBeep(success = true) {
+  try {
+    const ctx = unlockScanAudio();
+    if (!ctx) return;
 
-    gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.16);
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(success ? 1174.66 : 293.66, now);
+
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.exponentialRampToValueAtTime(0.35, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
 
     osc.connect(gain);
-    gain.connect(audioCtx.destination);
+    gain.connect(ctx.destination);
 
-    osc.start();
-    osc.stop(audioCtx.currentTime + 0.17);
+    osc.start(now);
+    osc.stop(now + 0.23);
   } catch (_) {}
 }
 
@@ -394,6 +417,7 @@ async function saveAttendance() {
 
 // ================= QUÉT MÃ QR & TẠO MÃ QR HỌC SINH =================
 async function toggleQrScanner() {
+  unlockScanAudio();
   const box = document.getElementById("qr-scanner-box");
   if (!box.classList.contains("hidden")) {
     await stopQrScanner();

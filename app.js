@@ -1,10 +1,11 @@
 // DÁN LINK WEB APP GOOGLE APPS SCRIPT CỦA EM VÀO ĐÂY:
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxey6aFMqRRgwJvAl16EnqrDz5lUmT9tiMc_wswmVyar209N1HffZnWg3ido5w-hiKKDw/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRZPy6eCXkvp4wq-rZ1KdzLGfXmenUJ4W4vFke8-K2Zc0J-g3cnQKdCxIvr3PGH9YwdA/exec";
 
 let currentUser = null;
 let allStudentsData = [];
 let attendanceDraft = {};
 let scoresDraft = {};
+let evaluationsDraft = {};
 let qrScannerInstance = null;
 let lastScannedCode = "";
 let lastScanTime = 0;
@@ -58,6 +59,13 @@ function getAssignedClassForStaff() {
     }
   }
   return "";
+}
+
+function canEditStudentEvaluation(studentClass) {
+  if (isParentUser() || isAttendanceOnlyUser()) return false;
+  const assigned = getAssignedClassForStaff();
+  if (!assigned) return true; // Admin
+  return String(studentClass || "").trim().toUpperCase() === assigned;
 }
 
 function unlockScanAudio() {
@@ -220,10 +228,13 @@ function openDashboard(isDemoWithoutApi = false) {
 
   const attSelect = document.getElementById("att-class-select");
   const scoreSelect = document.getElementById("score-class-select");
+  const filterStudentSelect = document.getElementById("filter-student-class");
   const btnSaveScores = document.getElementById("btn-save-scores");
+  const btnSaveEval = document.getElementById("btn-save-evaluations");
 
   attSelect.disabled = false;
   scoreSelect.disabled = false;
+  if (filterStudentSelect) filterStudentSelect.disabled = false;
 
   const assignedClass = getAssignedClassForStaff();
   if (assignedClass) {
@@ -231,11 +242,18 @@ function openDashboard(isDemoWithoutApi = false) {
     scoreSelect.value = assignedClass;
     attSelect.disabled = true;
     scoreSelect.disabled = true;
+    if (filterStudentSelect) {
+      filterStudentSelect.value = assignedClass;
+    }
   }
 
   if (btnSaveScores) {
     btnSaveScores.disabled = isAttendanceOnly;
     btnSaveScores.classList.toggle("hidden", isAttendanceOnly);
+  }
+  if (btnSaveEval) {
+    btnSaveEval.disabled = isAttendanceOnly;
+    btnSaveEval.classList.toggle("hidden", isAttendanceOnly);
   }
 
   document.getElementById("page-title").textContent = isParent
@@ -311,6 +329,7 @@ async function loadDataByDate(dateStr) {
 
     attendanceDraft = {};
     scoresDraft = {};
+    evaluationsDraft = {};
     allStudentsData.forEach(st => {
       const key = `${st.lop}_${st.maHS}`;
       attendanceDraft[key] = {
@@ -322,11 +341,13 @@ async function loadDataByDate(dateStr) {
         lessons: Array.isArray(st.lessons) && st.lessons.length === 30 ? [...st.lessons] : new Array(30).fill(""),
         tests: Array.isArray(st.tests) && st.tests.length === 3 ? [...st.tests] : ["", "", ""]
       };
+      evaluationsDraft[key] = st.ketQuaCuoiNam || "DangHoc";
     });
 
+    const currentFilter = document.getElementById("filter-student-class")?.value || "ALL";
     renderAttendanceTable();
     renderScoresTable();
-    renderAllStudentsTable("ALL");
+    renderAllStudentsTable(currentFilter);
   } catch (err) {
     console.error("Lỗi tải dữ liệu:", err);
   }
@@ -480,7 +501,7 @@ async function toggleQrScanner() {
       (decodedText) => handleQrDecoded(decodedText),
       () => {}
     );
-    document.getElementById("qr-scan-status").textContent = "Sẵn sàng quét: Đưa mã QR của Thiếu Nhi vào khung.";
+    document.getElementById("qr-scan-status").textContent = "Sẵn sàng quét: đưa mã QR của học sinh vào khung.";
   } catch (err) {
     document.getElementById("qr-scan-status").textContent = "Không mở được camera. Hãy cấp quyền camera cho trình duyệt.";
   }
@@ -518,14 +539,14 @@ function handleQrDecoded(rawText) {
   const statusEl = document.getElementById("qr-scan-status");
   if (!student) {
     playScanBeep(false);
-    statusEl.textContent = `Không tìm thấy Thiếu Nhi cho mã QR: ${clean}`;
+    statusEl.textContent = `Không tìm thấy học sinh cho mã QR: ${clean}`;
     return;
   }
 
   const assignedClass = getAssignedClassForStaff();
   if (assignedClass && String(student.lop || "").trim().toUpperCase() !== assignedClass) {
     playScanBeep(false);
-    statusEl.textContent = `⛔ Thiếu Nhi ${student.hoTen} thuộc lớp ${student.lop}, không thuộc lớp ${assignedClass} bạn phụ trách!`;
+    statusEl.textContent = `⛔ Học sinh ${student.hoTen} thuộc lớp ${student.lop}, không thuộc lớp ${assignedClass} bạn phụ trách!`;
     return;
   }
 
@@ -586,7 +607,7 @@ function downloadCurrentQr() {
   a.click();
 }
 
-// ================= ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA — CHẶN SỬA NẾU VAI TRÒ LÀ DiemDanh) =================
+// ================= ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA) =================
 function calcAverage(lessons, tests) {
   const nums = [...(lessons || []), ...(tests || [])]
     .map(Number)
@@ -722,32 +743,91 @@ async function saveScores() {
   }
 }
 
-// ================= DANH SÁCH THIẾU NHI =================
+// ================= DANH SÁCH THIẾU NHI & ĐÁNH GIÁ CUỐI NĂM =================
 function renderAllStudentsTable(filterClass) {
   if (isParentUser()) return;
   const tbody = document.getElementById("all-students-body");
   const rows = filterClass === "ALL" ? allStudentsData : allStudentsData.filter(s => s.lop === filterClass);
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Chưa có dữ liệu Thiếu Nhi.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = rows.map(st => `
-    <tr>
-      <td><strong>${st.maHS}</strong></td>
-      <td>${st.lop}</td>
-      <td>${st.tenThanh}</td>
-      <td><strong>${st.hoTen}</strong></td>
-      <td>${st.ngaySinh}</td>
-      <td>${st.phuHuynh}</td>
-      <td>
-        <button type="button" class="btn-qr-mini" onclick="openStudentQrModal('${st.lop}','${st.maHS}')">
-          <i class="fa-solid fa-qrcode"></i> Mã QR
-        </button>
-      </td>
-    </tr>
-  `).join("");
+  tbody.innerHTML = rows.map(st => {
+    const key = `${st.lop}_${st.maHS}`;
+    const evalVal = evaluationsDraft[key] || "DangHoc";
+    const editable = canEditStudentEvaluation(st.lop);
+    const evalClass = evalVal === "LenLop" ? "eval-pass" : (evalVal === "OLai" ? "eval-repeat" : "");
+
+    return `
+      <tr>
+        <td><strong>${st.maHS}</strong></td>
+        <td>${st.lop}</td>
+        <td>${st.tenThanh}</td>
+        <td><strong>${st.hoTen}</strong></td>
+        <td>${st.ngaySinh}</td>
+        <td>${st.phuHuynh}</td>
+        <td>
+          <select class="eval-select ${evalClass}" ${editable ? "" : "disabled"} onchange="updateEvaluation('${key}', this.value)">
+            <option value="DangHoc" ${evalVal === "DangHoc" ? "selected" : ""}>Đang học</option>
+            <option value="LenLop" ${evalVal === "LenLop" ? "selected" : ""}>Lên lớp</option>
+            <option value="OLai" ${evalVal === "OLai" ? "selected" : ""}>Ở lại lớp</option>
+          </select>
+        </td>
+        <td>
+          <button type="button" class="btn-qr-mini" onclick="openStudentQrModal('${st.lop}','${st.maHS}')">
+            <i class="fa-solid fa-qrcode"></i> Mã QR
+          </button>
+        </td>
+      </tr>
+    `;
+  }).join("");
+}
+
+function updateEvaluation(key, val) {
+  evaluationsDraft[key] = val;
+  const currentFilter = document.getElementById("filter-student-class")?.value || "ALL";
+  renderAllStudentsTable(currentFilter);
+}
+
+async function saveEvaluations() {
+  if (isParentUser() || isAttendanceOnlyUser() || !isApiConfigured()) return;
+  const btn = document.getElementById("btn-save-evaluations");
+
+  const items = allStudentsData
+    .filter(st => canEditStudentEvaluation(st.lop))
+    .map(st => ({
+      lop: st.lop,
+      maHS: st.maHS,
+      ketQuaCuoiNam: evaluationsDraft[`${st.lop}_${st.maHS}`] || "DangHoc"
+    }));
+
+  btn.disabled = true;
+  btn.innerHTML = '<span>Đang lưu...</span>';
+
+  try {
+    const res = await fetch(SCRIPT_URL, {
+      method: "POST",
+      body: JSON.stringify({
+        action: "saveEvaluations",
+        items,
+        username: currentUser.username || ""
+      })
+    });
+    const data = await res.json();
+    if (data.status === "success") {
+      alert("✅ Đã lưu đánh giá cuối năm thành công!");
+      loadDataByDate(document.getElementById("att-date").value);
+    } else {
+      alert(data.message || "Lưu đánh giá thất bại.");
+    }
+  } catch (err) {
+    alert("Lỗi kết nối khi lưu đánh giá.");
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu đánh giá';
+  }
 }
 
 // ================= GIAO DIỆN PHỤ HUYNH =================
@@ -758,6 +838,12 @@ function statusPill(st) {
   if (st === "VangMat") return '<span class="pill bad">❌ Vắng mặt</span>';
   if (st === "DiMuon") return '<span class="pill warn">⏰ Đi muộn</span>';
   return '<span class="pill none">Chưa điểm danh</span>';
+}
+
+function evaluationPill(code) {
+  if (code === "LenLop") return '<span class="pill ok">🎓 Lên lớp</span>';
+  if (code === "OLai") return '<span class="pill bad">📌 Ở lại lớp</span>';
+  return '<span class="pill none">📚 Đang học</span>';
 }
 
 function renderParentChildrenView(list) {
@@ -791,6 +877,7 @@ function renderParentChildrenView(list) {
         <div class="child-top">
           <div>
             <span class="kpi-tag teal">${child.lop} • Mã HS: ${child.maHS}</span>
+            ${evaluationPill(child.ketQuaCuoiNam)}
             <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen}</h3>
             <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
           </div>

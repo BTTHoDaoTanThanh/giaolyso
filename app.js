@@ -10,6 +10,31 @@ let lastScannedCode = "";
 let lastScanTime = 0;
 let currentQrStudent = null;
 
+let audioCtx = null;
+
+function playScanBeep(success = true) {
+  try {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    if (!audioCtx) audioCtx = new AudioContextClass();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = "sine";
+    osc.frequency.value = success ? 1046.5 : 320; // Tiếng bíp cao khi quét trúng, trầm hơn nếu mã không khớp
+
+    gain.gain.setValueAtTime(0.18, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.16);
+
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+
+    osc.start();
+    osc.stop(audioCtx.currentTime + 0.17);
+  } catch (_) {}
+}
+
 function getTodayStr() {
   const now = new Date();
   const offset = now.getTimezoneOffset() * 60000;
@@ -429,9 +454,12 @@ function handleQrDecoded(rawText) {
 
   const statusEl = document.getElementById("qr-scan-status");
   if (!student) {
+    playScanBeep(false);
     statusEl.textContent = `Không tìm thấy học sinh cho mã QR: ${clean}`;
     return;
   }
+
+  playScanBeep(true);
 
   const attSelect = document.getElementById("att-class-select");
   if (!attSelect.disabled && attSelect.value !== student.lop) {

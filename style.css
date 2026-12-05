@@ -781,3 +781,25 @@ tbody tr:hover { background: #f8fafc; }
   opacity: 0.75;
   cursor: not-allowed;
 }
+.child-summary-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.child-status-box {
+  background: #f8fafc;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 10px 14px;
+  text-align: center;
+  min-width: 118px;
+}
+
+.child-status-box > span {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--muted);
+}

@@ -9,7 +9,6 @@ let qrScannerInstance = null;
 let lastScannedCode = "";
 let lastScanTime = 0;
 let currentQrStudent = null;
-
 let audioCtx = null;
 
 function playScanBeep(success = true) {

@@ -883,7 +883,7 @@ function renderParentChildrenView(list) {
           </div>
           <div class="child-summary-right">
             <div class="child-status-box">
-              <span>Kết quả</span>
+              <span>Đánh Giá</span>
               <div style="margin-top:6px;">${evaluationPill(child.ketQuaCuoiNam)}</div>
             </div>
             <div class="child-avg"><span>ĐTB Chung</span><strong>${avgAll}</strong></div>

@@ -753,3 +753,31 @@ tbody tr:hover { background: #f8fafc; }
 .qr-modal-actions .btn-grad {
   width: 100%;
 }
+.eval-select {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1.5px solid var(--line);
+  background: #f8fafc;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+}
+
+.eval-select.eval-pass {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+.eval-select.eval-repeat {
+  background: #fff1f2;
+  border-color: #fda4af;
+  color: #be123c;
+}
+
+.eval-select:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}

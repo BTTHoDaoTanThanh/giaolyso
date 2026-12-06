@@ -641,7 +641,7 @@ function renderScoresTable() {
   if (viewMode === "tests") {
     thead.innerHTML = `
       <tr>
-        <th>Mã HS</th>
+        <th>Mã</th>
         <th>Tên Thánh & Họ Tên</th>
         <th>KT Lần 1</th>
         <th>KT Lần 2</th>

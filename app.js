@@ -970,9 +970,9 @@ function closeStudentDetailModal(e) {
 // ================= GIAO DIỆN PHỤ HUYNH =================
 function statusPill(st) {
   if (st === "CoMat") return '<span class="pill ok">✅ Có mặt</span>';
-  if (st === "VangPhep") return '<span class="pill bad">❌ Vắng có phép</span>';
-  if (st === "VangKhongPhep") return '<span class="pill bad">❌ Vắng không phép</span>';
-  if (st === "VangMat") return '<span class="pill bad">❌ Vắng mặt</span>';
+  if (st === "VangPhep" || st === "VangKhongPhep" || st === "VangMat") {
+    return '<span class="pill bad">❌ Vắng mặt</span>';
+  }
   return '<span class="pill none">Chưa điểm danh</span>';
 }
 

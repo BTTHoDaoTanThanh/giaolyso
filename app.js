@@ -894,19 +894,6 @@ function buildStudentDetailCardHtml(child) {
   const evalCode = evaluationsDraft[key] || child.ketQuaCuoiNam || "DangHoc";
   const avgAll = calcAverage(lessons, tests);
 
-  const logsHtml = (sum.logs || [])
-    .filter(item => item.trangThai !== "DiMuon")
-    .slice(-5)
-    .reverse()
-    .map(item => `
-      <div class="log-item">
-        <strong>${item.date}</strong>
-        ${item.gioDiemDanh ? `<span class="time-badge">${item.gioDiemDanh}</span>` : ""}
-        ${statusPill(item.trangThai)}
-        ${item.ghiChu ? `<span style="color:#64748b;">(${item.ghiChu})</span>` : ""}
-      </div>
-    `).join("");
-
   const lessonsHtml = lessons.map((v, i) => `
     <div class="lesson-cell"><span>B${i + 1}</span><strong>${v === "" ? "-" : v}</strong></div>
   `).join("");
@@ -934,7 +921,6 @@ function buildStudentDetailCardHtml(child) {
         ${renderAbsentStatCard(counts)}
         <div class="mini-stat neutral single-center"><span>Hôm nay</span><div style="margin-top:6px;">${statusPill(child.trangThai)}</div></div>
       </div>
-      ${logsHtml ? `<div class="logs-box">${logsHtml}</div>` : ""}
 
       <div class="sec-label">3 Lần Kiểm tra</div>
       <div class="tests-grid">
@@ -996,19 +982,6 @@ function renderParentChildrenView(list) {
     const tests = Array.isArray(child.tests) ? child.tests : ["", "", ""];
     const avgAll = calcAverage(lessons, tests);
 
-    const logsHtml = (sum.logs || [])
-      .filter(item => item.trangThai !== "DiMuon")
-      .slice(-5)
-      .reverse()
-      .map(item => `
-        <div class="log-item">
-          <strong>${item.date}</strong>
-          ${item.gioDiemDanh ? `<span class="time-badge">${item.gioDiemDanh}</span>` : ""}
-          ${statusPill(item.trangThai)}
-          ${item.ghiChu ? `<span style="color:#64748b;">(${item.ghiChu})</span>` : ""}
-        </div>
-      `).join("");
-
     const lessonsHtml = lessons.map((v, i) => `
       <div class="lesson-cell"><span>B${i + 1}</span><strong>${v === "" ? "-" : v}</strong></div>
     `).join("");
@@ -1036,7 +1009,6 @@ function renderParentChildrenView(list) {
           ${renderAbsentStatCard(counts)}
           <div class="mini-stat neutral single-center"><span>Hôm nay</span><div style="margin-top:6px;">${statusPill(child.trangThai)}</div></div>
         </div>
-        ${logsHtml ? `<div class="logs-box">${logsHtml}</div>` : ""}
 
         <div class="sec-label">3 Lần Kiểm tra</div>
         <div class="tests-grid">

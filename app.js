@@ -46,6 +46,11 @@ function isTeacherUser() {
   return getRoleNormalized() === "giaolyvien";
 }
 
+function canInspectStudentDetail() {
+  const role = getRoleNormalized();
+  return role === "admin" || role === "giaolyvien";
+}
+
 function isAbsentStatus(st) {
   return st === "VangMat" || st === "VangPhep" || st === "VangKhongPhep";
 }
@@ -64,7 +69,7 @@ function getAssignedClassForStaff() {
 function canEditStudentEvaluation(studentClass) {
   if (isParentUser() || isAttendanceOnlyUser()) return false;
   const assigned = getAssignedClassForStaff();
-  if (!assigned) return true; // Admin
+  if (!assigned) return true;
   return String(studentClass || "").trim().toUpperCase() === assigned;
 }
 
@@ -134,6 +139,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.getElementById("btn-logout")?.addEventListener("click", () => {
     stopQrScanner();
+    closeStudentDetailModal();
     localStorage.removeItem("tanthanh_user");
     sessionStorage.removeItem("tanthanh_user");
     currentUser = null;
@@ -320,11 +326,18 @@ async function loadDataByDate(dateStr) {
     allStudentsData = studentsList;
 
     if (dateStr === getTodayStr() && data.stats) {
-      document.getElementById("stat-students").textContent = data.stats.totalStudents ?? 0;
+      const totalParishStudents = data.stats.totalStudents ?? allStudentsData.length;
+      const markedToday = allStudentsData.filter(s => String(s.trangThai || "").trim() !== "").length;
+
+      document.getElementById("stat-students").textContent = totalParishStudents;
       document.getElementById("stat-classes").textContent = data.stats.activeClasses ?? 0;
       document.getElementById("stat-comat").textContent = data.stats.coMat ?? 0;
       document.getElementById("stat-vangmat").textContent = data.stats.vangMat ?? 0;
-      document.getElementById("stat-dimuon").textContent = data.stats.diMuon ?? 0;
+
+      const tongEl = document.getElementById("stat-tong");
+      if (tongEl) {
+        tongEl.textContent = `${markedToday}/${totalParishStudents}`;
+      }
     }
 
     attendanceDraft = {};
@@ -332,8 +345,9 @@ async function loadDataByDate(dateStr) {
     evaluationsDraft = {};
     allStudentsData.forEach(st => {
       const key = `${st.lop}_${st.maHS}`;
+      const initStatus = st.trangThai === "DiMuon" ? "" : (st.trangThai || "");
       attendanceDraft[key] = {
-        trangThai: st.trangThai || "",
+        trangThai: initStatus,
         gioDiemDanh: st.gioDiemDanh || "",
         ghiChu: st.ghiChu || ""
       };
@@ -387,7 +401,6 @@ function renderAttendanceTable() {
                 <button type="button" class="st-btn sub-btn ${cur.trangThai === "VangKhongPhep" ? "active-unexcused" : ""}" onclick="selectStatus('${key}','VangKhongPhep')">Không phép</button>
               </span>
             ` : ""}
-            <button type="button" class="st-btn ${cur.trangThai === "DiMuon" ? "active-late" : ""}" onclick="selectStatus('${key}','DiMuon')">⏰ Trễ</button>
           </div>
         </td>
         <td>
@@ -748,6 +761,7 @@ function renderAllStudentsTable(filterClass) {
   if (isParentUser()) return;
   const tbody = document.getElementById("all-students-body");
   const rows = filterClass === "ALL" ? allStudentsData : allStudentsData.filter(s => s.lop === filterClass);
+  const canInspect = canInspectStudentDetail();
 
   if (rows.length === 0) {
     tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>`;
@@ -761,12 +775,16 @@ function renderAllStudentsTable(filterClass) {
     const editable = canEditStudentEvaluation(st.lop);
     const evalClass = evalVal === "LenLop" ? "eval-pass" : (evalVal === "OLai" ? "eval-repeat" : "");
 
+    const nameCellHtml = canInspect
+      ? `<button type="button" class="student-name-link" onclick="openStudentDetailModal('${st.lop}','${st.maHS}')">${st.hoTen}</button>`
+      : `<strong>${st.hoTen}</strong>`;
+
     return `
       <tr>
         <td><strong>${st.maHS}</strong></td>
         <td>${st.lop}</td>
         <td>${st.tenThanh}</td>
-        <td><strong>${st.hoTen}</strong></td>
+        <td>${nameCellHtml}</td>
         <td>${st.ngaySinh}</td>
         <td>${st.phuHuynh}</td>
         <td>
@@ -831,13 +849,130 @@ async function saveEvaluations() {
   }
 }
 
+// ================= THỐNG KÊ CHUYÊN CẦN PHÉP / KHÔNG PHÉP =================
+function getAttendanceCounts(summary) {
+  const logs = Array.isArray(summary?.logs) ? summary.logs : [];
+  let coMat = 0;
+  let vangPhep = 0;
+  let vangKhongPhep = 0;
+  let vangKhac = 0;
+
+  if (logs.length > 0) {
+    logs.forEach(item => {
+      if (item.trangThai === "CoMat") coMat++;
+      else if (item.trangThai === "VangPhep") vangPhep++;
+      else if (item.trangThai === "VangKhongPhep") vangKhongPhep++;
+      else if (item.trangThai === "VangMat") vangKhac++;
+    });
+  } else {
+    coMat = Number(summary?.coMat || 0);
+    vangKhongPhep = Number(summary?.vangMat || 0);
+  }
+
+  const tongVang = vangPhep + vangKhongPhep + vangKhac;
+  return { coMat, vangPhep, vangKhongPhep, tongVang };
+}
+
+function renderAbsentStatCard(counts) {
+  return `
+    <div class="mini-stat bad">
+      <span>Vắng mặt</span>
+      <strong>${counts.tongVang}</strong>
+      <small class="absent-breakdown">Phép: ${counts.vangPhep} • Không phép: ${counts.vangKhongPhep}</small>
+    </div>
+  `;
+}
+
+// ================= CHI TIẾT THIẾU NHI (CHO ADMIN & GIAO LY VIEN) =================
+function buildStudentDetailCardHtml(child) {
+  const key = `${child.lop}_${child.maHS}`;
+  const sum = child.attendanceSummary || { coMat: 0, vangMat: 0, logs: [] };
+  const counts = getAttendanceCounts(sum);
+  const draftScore = scoresDraft[key];
+  const lessons = draftScore ? draftScore.lessons : (Array.isArray(child.lessons) ? child.lessons : new Array(30).fill(""));
+  const tests = draftScore ? draftScore.tests : (Array.isArray(child.tests) ? child.tests : ["", "", ""]);
+  const evalCode = evaluationsDraft[key] || child.ketQuaCuoiNam || "DangHoc";
+  const avgAll = calcAverage(lessons, tests);
+
+  const logsHtml = (sum.logs || [])
+    .filter(item => item.trangThai !== "DiMuon")
+    .slice(-5)
+    .reverse()
+    .map(item => `
+      <div class="log-item">
+        <strong>${item.date}</strong>
+        ${item.gioDiemDanh ? `<span class="time-badge">${item.gioDiemDanh}</span>` : ""}
+        ${statusPill(item.trangThai)}
+        ${item.ghiChu ? `<span style="color:#64748b;">(${item.ghiChu})</span>` : ""}
+      </div>
+    `).join("");
+
+  const lessonsHtml = lessons.map((v, i) => `
+    <div class="lesson-cell"><span>B${i + 1}</span><strong>${v === "" ? "-" : v}</strong></div>
+  `).join("");
+
+  return `
+    <div class="panel-card">
+      <div class="child-top">
+        <div>
+          <span class="kpi-tag teal">${child.lop} • Mã HS: ${child.maHS}</span>
+          <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen}</h3>
+          <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
+        </div>
+        <div class="child-summary-right">
+          <div class="child-status-box">
+            <span>Kết quả</span>
+            <div style="margin-top:6px;">${evaluationPill(evalCode)}</div>
+          </div>
+          <div class="child-avg"><span>ĐTB Chung</span><strong>${avgAll}</strong></div>
+        </div>
+      </div>
+
+      <div class="sec-label">Chuyên cần</div>
+      <div class="child-att-grid">
+        <div class="mini-stat ok single-center"><span>Đi học đầy đủ</span><strong>${counts.coMat}</strong></div>
+        ${renderAbsentStatCard(counts)}
+        <div class="mini-stat neutral single-center"><span>Hôm nay</span><div style="margin-top:6px;">${statusPill(child.trangThai)}</div></div>
+      </div>
+      ${logsHtml ? `<div class="logs-box">${logsHtml}</div>` : ""}
+
+      <div class="sec-label">3 Lần Kiểm tra</div>
+      <div class="tests-grid">
+        <div class="test-cell"><span>KT 1</span><strong>${tests[0] === "" ? "-" : tests[0]}</strong></div>
+        <div class="test-cell"><span>KT 2</span><strong>${tests[1] === "" ? "-" : tests[1]}</strong></div>
+        <div class="test-cell"><span>KT 3</span><strong>${tests[2] === "" ? "-" : tests[2]}</strong></div>
+      </div>
+
+      <div class="sec-label">30 Bài học</div>
+      <div class="lessons-grid">${lessonsHtml}</div>
+    </div>
+  `;
+}
+
+function openStudentDetailModal(lop, maHS) {
+  if (!canInspectStudentDetail()) return;
+  const st = allStudentsData.find(s => s.lop === lop && s.maHS === maHS);
+  if (!st) return;
+
+  const body = document.getElementById("student-detail-body");
+  if (!body) return;
+  body.innerHTML = buildStudentDetailCardHtml(st);
+  document.getElementById("student-detail-modal")?.classList.remove("hidden");
+}
+
+function closeStudentDetailModal(e) {
+  const modal = document.getElementById("student-detail-modal");
+  if (!modal) return;
+  if (e && e.target !== modal) return;
+  modal.classList.add("hidden");
+}
+
 // ================= GIAO DIỆN PHỤ HUYNH =================
 function statusPill(st) {
   if (st === "CoMat") return '<span class="pill ok">✅ Có mặt</span>';
   if (st === "VangPhep") return '<span class="pill bad">❌ Vắng có phép</span>';
   if (st === "VangKhongPhep") return '<span class="pill bad">❌ Vắng không phép</span>';
   if (st === "VangMat") return '<span class="pill bad">❌ Vắng mặt</span>';
-  if (st === "DiMuon") return '<span class="pill warn">⏰ Đi muộn</span>';
   return '<span class="pill none">Chưa điểm danh</span>';
 }
 
@@ -855,19 +990,24 @@ function renderParentChildrenView(list) {
   }
 
   box.innerHTML = list.map(child => {
-    const sum = child.attendanceSummary || { coMat: 0, vangMat: 0, diMuon: 0, logs: [] };
+    const sum = child.attendanceSummary || { coMat: 0, vangMat: 0, logs: [] };
+    const counts = getAttendanceCounts(sum);
     const lessons = Array.isArray(child.lessons) ? child.lessons : new Array(30).fill("");
     const tests = Array.isArray(child.tests) ? child.tests : ["", "", ""];
     const avgAll = calcAverage(lessons, tests);
 
-    const logsHtml = (sum.logs || []).slice(-5).reverse().map(item => `
-      <div class="log-item">
-        <strong>${item.date}</strong>
-        ${item.gioDiemDanh ? `<span class="time-badge">${item.gioDiemDanh}</span>` : ""}
-        ${statusPill(item.trangThai)}
-        ${item.ghiChu ? `<span style="color:#64748b;">(${item.ghiChu})</span>` : ""}
-      </div>
-    `).join("");
+    const logsHtml = (sum.logs || [])
+      .filter(item => item.trangThai !== "DiMuon")
+      .slice(-5)
+      .reverse()
+      .map(item => `
+        <div class="log-item">
+          <strong>${item.date}</strong>
+          ${item.gioDiemDanh ? `<span class="time-badge">${item.gioDiemDanh}</span>` : ""}
+          ${statusPill(item.trangThai)}
+          ${item.ghiChu ? `<span style="color:#64748b;">(${item.ghiChu})</span>` : ""}
+        </div>
+      `).join("");
 
     const lessonsHtml = lessons.map((v, i) => `
       <div class="lesson-cell"><span>B${i + 1}</span><strong>${v === "" ? "-" : v}</strong></div>
@@ -883,7 +1023,7 @@ function renderParentChildrenView(list) {
           </div>
           <div class="child-summary-right">
             <div class="child-status-box">
-              <span>Đánh Giá</span>
+              <span>Kết quả</span>
               <div style="margin-top:6px;">${evaluationPill(child.ketQuaCuoiNam)}</div>
             </div>
             <div class="child-avg"><span>ĐTB Chung</span><strong>${avgAll}</strong></div>
@@ -892,10 +1032,9 @@ function renderParentChildrenView(list) {
 
         <div class="sec-label">Chuyên cần</div>
         <div class="child-att-grid">
-          <div class="mini-stat ok"><span>Đi học đầy đủ</span><strong>${sum.coMat}</strong></div>
-          <div class="mini-stat bad"><span>Vắng mặt</span><strong>${sum.vangMat}</strong></div>
-          <div class="mini-stat warn"><span>Đi muộn</span><strong>${sum.diMuon}</strong></div>
-          <div class="mini-stat neutral"><span>Hôm nay</span><div style="margin-top:6px;">${statusPill(child.trangThai)}</div></div>
+          <div class="mini-stat ok single-center"><span>Đi học đầy đủ</span><strong>${counts.coMat}</strong></div>
+          ${renderAbsentStatCard(counts)}
+          <div class="mini-stat neutral single-center"><span>Hôm nay</span><div style="margin-top:6px;">${statusPill(child.trangThai)}</div></div>
         </div>
         ${logsHtml ? `<div class="logs-box">${logsHtml}</div>` : ""}
 

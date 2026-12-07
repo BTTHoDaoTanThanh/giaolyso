@@ -1,5 +1,5 @@
 // DÁN LINK WEB APP GOOGLE APPS SCRIPT CỦA EM VÀO ĐÂY:
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRZPy6eCXkvp4wq-rZ1KdzLGfXmenUJ4W4vFke8-K2Zc0J-g3cnQKdCxIvr3PGH9YwdA/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxuyNwARedli76_CItLQyPT0BOidiNUrsnIIaJ7D2W7AnMQ9lxWYrZ2NH9iBH7N4S7B3A/exec";
 
 let currentUser = null;
 let allStudentsData = [];

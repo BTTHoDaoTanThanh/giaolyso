@@ -1,16 +1,321 @@
-// DÁN LINK WEB APP GOOGLE APPS SCRIPT CỦA EM VÀO ĐÂY:
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbxuyNwARedli76_CItLQyPT0BOidiNUrsnIIaJ7D2W7AnMQ9lxWYrZ2NH9iBH7N4S7B3A/exec";
+// ================= CẤU HÌNH BACKEND THẬT =================
+// Thay link Web App Google Apps Script thật của em vào đây:
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwdwkKgIoi540NEdpKKOe9dNFy1_1OXFiMKzBfwE2o_ee1ysZTn5mfpEHRIvUX4tR9FvA/exec";
 
 let currentUser = null;
+let pendingOtpToken = "";
+let pendingLoginCreds = null;
+
 let allStudentsData = [];
 let attendanceDraft = {};
 let scoresDraft = {};
 let evaluationsDraft = {};
+
+let lastAttClass = "";
 let qrScannerInstance = null;
 let lastScannedCode = "";
 let lastScanTime = 0;
 let currentQrStudent = null;
 let audioCtx = null;
+
+async function postApi(payload) {
+  const res = await fetch(SCRIPT_URL, {
+    method: "POST",
+    headers: { "Content-Type": "text/plain;charset=utf-8" },
+    body: JSON.stringify(payload)
+  });
+  if (!res.ok) {
+    throw new Error(`HTTP ${res.status}`);
+  }
+  return res.json();
+}
+
+function isApiConfigured() {
+  return (
+    typeof SCRIPT_URL === "string" &&
+    /^https:\/\/script\.google\.com\/macros\/s\/[^/\s]+\/exec/.test(SCRIPT_URL.trim()) &&
+    !SCRIPT_URL.includes("YOUR_DEPLOYMENT_ID")
+  );
+}
+
+function shakeLogin() {
+  const box = document.querySelector(".login-box");
+  if (!box) return;
+  box.classList.remove("shake");
+  void box.offsetWidth;
+  box.classList.add("shake");
+}
+
+function showToast(message, type = "info") {
+  const root = document.getElementById("toast-root");
+  if (!root) return;
+  const iconMap = {
+    success: "fa-circle-check",
+    error: "fa-circle-xmark",
+    info: "fa-circle-info"
+  };
+  const toast = document.createElement("div");
+  toast.className = `toast ${type}`;
+  toast.innerHTML = `<i class="fa-solid ${iconMap[type] || iconMap.info}"></i><span>${message}</span>`;
+  root.appendChild(toast);
+
+  setTimeout(() => {
+    toast.classList.add("out");
+    setTimeout(() => toast.remove(), 350);
+  }, 3000);
+}
+
+function notify(msg) {
+  const text = String(msg || "");
+  const isErr = text.includes("⛔") || text.toLowerCase().includes("lỗi") || text.toLowerCase().includes("thất bại");
+  showToast(text, isErr ? "error" : "success");
+}
+
+function avatarStorageKey() {
+  return `tanthanh_avatar_${String(currentUser?.username || "guest").toLowerCase()}`;
+}
+
+function canEditAvatar() {
+  return Boolean(currentUser && currentUser.username);
+}
+
+function animateNumber(target, endVal, duration = 800, formatter = null) {
+  const el = typeof target === "string" ? document.getElementById(target) : target;
+  if (!el) return;
+  const num = Number(endVal) || 0;
+  el.textContent = formatter ? formatter(num) : String(num);
+}
+
+function setRing(done, total) {
+  const fg = document.getElementById("ring-fg");
+  const pctEl = document.getElementById("ring-pct");
+  const circumference = 326.73;
+  const ratio = total > 0 ? Math.min(1, Math.max(0, done / total)) : 0;
+  if (fg) {
+    fg.style.strokeDashoffset = String(circumference * (1 - ratio));
+  }
+  if (pctEl) {
+    pctEl.textContent = `${Math.round(ratio * 100)}%`;
+  }
+}
+
+function updateAttSummary(rows) {
+  const list = rows || [];
+  let ok = 0;
+  let bad = 0;
+  let pend = 0;
+
+  list.forEach(st => {
+    const key = `${st.lop}_${st.maHS}`;
+    const status = attendanceDraft[key]?.trangThai || "";
+    if (status === "CoMat") ok++;
+    else if (isAbsentStatus(status)) bad++;
+    else pend++;
+  });
+
+  const total = list.length || 1;
+  const nOk = document.getElementById("att-n-ok");
+  const nBad = document.getElementById("att-n-bad");
+  const nPend = document.getElementById("att-n-pend");
+  const segOk = document.getElementById("att-seg-ok");
+  const segBad = document.getElementById("att-seg-bad");
+
+  if (nOk) nOk.textContent = String(ok);
+  if (nBad) nBad.textContent = String(bad);
+  if (nPend) nPend.textContent = String(pend);
+  if (segOk) segOk.style.width = `${(ok / total) * 100}%`;
+  if (segBad) segBad.style.width = `${(bad / total) * 100}%`;
+}
+
+function popStatus(key) {
+  const row = document.querySelector(`tr[data-key="${key}"]`);
+  row?.querySelectorAll(".st-btn").forEach(btn => {
+    btn.classList.remove("pop");
+    void btn.offsetWidth;
+    btn.classList.add("pop");
+  });
+}
+
+function flashRow(key, scrollIntoView = false) {
+  const row = document.querySelector(`tr[data-key="${key}"]`);
+  if (!row) return;
+  row.classList.remove("flash");
+  void row.offsetWidth;
+  row.classList.add("flash");
+  if (scrollIntoView) {
+    row.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+}
+
+function burstConfetti(el) {
+  if (!el) return;
+  const rect = el.getBoundingClientRect();
+  const cx = rect.left + rect.width / 2;
+  const cy = rect.top + rect.height / 2;
+  const colors = ["#1f7ae0", "#ffb629", "#12997a", "#e5484d", "#3b95ff"];
+
+  for (let i = 0; i < 16; i++) {
+    const piece = document.createElement("span");
+    piece.className = "confetti";
+    const angle = (Math.PI * 2 * i) / 16;
+    const dist = 45 + Math.random() * 55;
+    piece.style.left = `${cx}px`;
+    piece.style.top = `${cy}px`;
+    piece.style.background = colors[i % colors.length];
+    piece.style.setProperty("--dx", `${Math.cos(angle) * dist}px`);
+    piece.style.setProperty("--uy", `${-35 - Math.random() * 35}px`);
+    piece.style.setProperty("--fy", `${50 + Math.random() * 60}px`);
+    piece.style.setProperty("--rot", `${(Math.random() - 0.5) * 540}deg`);
+    document.body.appendChild(piece);
+    setTimeout(() => piece.remove(), 1300);
+  }
+}
+
+function tintAllScores() {
+  document.querySelectorAll(".score-input").forEach(input => {
+    input.classList.remove("tone-high", "tone-mid", "tone-low");
+    const tone = toneOf(input.value);
+    if (tone === "high") input.classList.add("tone-high");
+    else if (tone === "mid") input.classList.add("tone-mid");
+    else if (tone === "low") input.classList.add("tone-low");
+  });
+}
+
+function toValidScores(arr) {
+  return (arr || [])
+    .filter(v => v !== "" && v !== null && v !== undefined && String(v).trim() !== "")
+    .map(Number)
+    .filter(n => Number.isFinite(n));
+}
+
+function isEmptyScoreVal(v) {
+  return v === "" || v === null || v === undefined || String(v).trim() === "";
+}
+
+function toneOf(v) {
+  if (isEmptyScoreVal(v)) return "none";
+  const n = Number(v);
+  if (!Number.isFinite(n)) return "none";
+  if (n >= 8) return "high";
+  if (n >= 5) return "mid";
+  return "low";
+}
+
+function getSavedAvatar() {
+  try {
+    return localStorage.getItem(avatarStorageKey()) || currentUser?.avatar || "";
+  } catch (_) {
+    return currentUser?.avatar || "";
+  }
+}
+
+function applyAvatar(dataUrl) {
+  const img = document.getElementById("avatar-img");
+  const icon = document.getElementById("avatar-icon");
+  const prev = document.getElementById("avatar-preview-img");
+  const removeBtn = document.getElementById("btn-remove-avatar");
+  const has = !!dataUrl;
+
+  if (img) {
+    if (has) img.src = dataUrl; else img.removeAttribute("src");
+    img.classList.toggle("hidden", !has);
+  }
+  if (icon) icon.classList.toggle("hidden", has);
+  if (prev) {
+    if (has) prev.src = dataUrl; else prev.removeAttribute("src");
+    prev.classList.toggle("hidden", !has);
+  }
+  if (removeBtn) removeBtn.classList.toggle("hidden", !has);
+}
+
+function setupAvatar() {
+  const btn = document.getElementById("avatar-btn");
+  const badge = document.getElementById("avatar-badge");
+  if (!btn) return;
+  const editable = canEditAvatar();
+  btn.classList.toggle("editable", editable);
+  btn.title = editable ? "Đổi ảnh đại diện" : "";
+  btn.tabIndex = editable ? 0 : -1;
+  if (badge) badge.classList.toggle("hidden", !editable);
+  applyAvatar(editable ? getSavedAvatar() : "");
+}
+
+function openAvatarModal() {
+  if (!canEditAvatar()) return;
+  document.getElementById("avatar-modal")?.classList.remove("hidden");
+}
+
+function closeAvatarModal(e) {
+  const modal = document.getElementById("avatar-modal");
+  if (!modal) return;
+  if (e && e.target !== modal) return;
+  modal.classList.add("hidden");
+}
+
+function pickAvatarFile() {
+  document.getElementById("avatar-input")?.click();
+}
+
+function resizeImageToDataUrl(file, size = 256) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const side = Math.min(img.width, img.height);
+      const sx = (img.width - side) / 2;
+      const sy = (img.height - side) / 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, size, size);
+      ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+      URL.revokeObjectURL(url);
+      resolve(canvas.toDataURL("image/jpeg", 0.85));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("Không đọc được ảnh"));
+    };
+    img.src = url;
+  });
+}
+
+async function handleAvatarFile(file) {
+  if (!file || !canEditAvatar()) return;
+  if (!file.type.startsWith("image/")) {
+    notify("⛔ Vui lòng chọn một tệp ảnh (JPG, PNG, WebP...).");
+    return;
+  }
+  if (file.size > 10 * 1024 * 1024) {
+    notify("⛔ Ảnh lớn hơn 10MB. Hãy chọn ảnh nhỏ hơn.");
+    return;
+  }
+  try {
+    const dataUrl = await resizeImageToDataUrl(file);
+    localStorage.setItem(avatarStorageKey(), dataUrl);
+    applyAvatar(dataUrl);
+    notify("✅ Đã cập nhật ảnh đại diện!");
+    closeAvatarModal();
+  } catch (_) {
+    notify("⛔ Không lưu được ảnh. Thử một ảnh khác hoặc kiểm tra trình duyệt có chặn lưu dữ liệu không.");
+  }
+}
+
+function removeAvatar() {
+  try { localStorage.removeItem(avatarStorageKey()); } catch (_) {}
+  applyAvatar("");
+  notify("Đã gỡ ảnh đại diện.");
+  closeAvatarModal();
+}
+
+document.getElementById("avatar-btn")?.addEventListener("click", openAvatarModal);
+document.getElementById("avatar-input")?.addEventListener("change", (e) => {
+  const file = e.target.files && e.target.files[0];
+  e.target.value = "";
+  handleAvatarFile(file);
+});
 
 function getTodayStr() {
   const now = new Date();
@@ -24,10 +329,6 @@ function getNowTimeHMS() {
   const mm = String(now.getMinutes()).padStart(2, "0");
   const ss = String(now.getSeconds()).padStart(2, "0");
   return `${hh}:${mm}:${ss}`;
-}
-
-function isApiConfigured() {
-  return typeof SCRIPT_URL === "string" && SCRIPT_URL.startsWith("https://script.google.com/");
 }
 
 function getRoleNormalized() {
@@ -118,12 +419,108 @@ function playScanBeep(success = true) {
   } catch (_) {}
 }
 
+function resetLoginForms() {
+  pendingOtpToken = "";
+  pendingLoginCreds = null;
+  document.getElementById("otp-form")?.classList.add("hidden");
+  document.getElementById("login-form")?.classList.remove("hidden");
+  const otpInput = document.getElementById("otp-code");
+  const otpErr = document.getElementById("otp-error");
+  const loginErr = document.getElementById("login-error");
+  if (otpInput) otpInput.value = "";
+  if (otpErr) otpErr.textContent = "";
+  if (loginErr) loginErr.textContent = "";
+}
+
+function showOtpStep(message, token) {
+  if (!token) {
+    const errEl = document.getElementById("login-error");
+    if (errEl) errEl.textContent = "Thiếu mã phiên OTP từ máy chủ. Vui lòng thử lại.";
+    return;
+  }
+  pendingOtpToken = token;
+  document.getElementById("login-form")?.classList.add("hidden");
+  document.getElementById("otp-form")?.classList.remove("hidden");
+  const hintEl = document.getElementById("otp-hint");
+  const errEl = document.getElementById("otp-error");
+  if (hintEl) hintEl.textContent = message || "Mã OTP 6 số đã được gửi tới email của bạn.";
+  if (errEl) errEl.textContent = "";
+  const otpInput = document.getElementById("otp-code");
+  if (otpInput) {
+    otpInput.value = "";
+    otpInput.focus();
+  }
+}
+
+function completeAuthenticatedLogin(user, remember = false) {
+  if (!user || !user.hoTen || !user.vaiTro) return;
+  currentUser = user;
+  try {
+    if (remember) {
+      localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+    } else {
+      sessionStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+    }
+  } catch (_) {}
+  resetLoginForms();
+  openDashboard();
+}
+
 document.addEventListener("DOMContentLoaded", () => {
   const today = getTodayStr();
   const attDateInput = document.getElementById("att-date");
   const todayLabel = document.getElementById("today-label");
   if (attDateInput) attDateInput.value = today;
   if (todayLabel) todayLabel.textContent = today.split("-").reverse().join("/");
+
+  document.getElementById("btn-toggle-password")?.addEventListener("click", () => {
+    const pwInput = document.getElementById("password");
+    const eyeIcon = document.getElementById("eye-icon");
+    if (!pwInput) return;
+    const isHidden = pwInput.type === "password";
+    pwInput.type = isHidden ? "text" : "password";
+    if (eyeIcon) {
+      eyeIcon.classList.toggle("fa-eye", !isHidden);
+      eyeIcon.classList.toggle("fa-eye-slash", isHidden);
+    }
+  });
+
+  document.getElementById("btn-back-login")?.addEventListener("click", () => {
+    resetLoginForms();
+  });
+
+  document.getElementById("btn-resend-otp")?.addEventListener("click", async () => {
+    if (!pendingLoginCreds || !isApiConfigured()) return;
+    const resendBtn = document.getElementById("btn-resend-otp");
+    const errEl = document.getElementById("otp-error");
+    if (errEl) errEl.textContent = "";
+    if (resendBtn) {
+      resendBtn.disabled = true;
+      resendBtn.textContent = "Đang gửi lại...";
+    }
+    try {
+      const data = await postApi({
+        action: "login",
+        username: pendingLoginCreds.username,
+        password: pendingLoginCreds.password
+      });
+      if (data.status === "otp_required") {
+        pendingOtpToken = data.otpToken || "";
+        const hintEl = document.getElementById("otp-hint");
+        if (hintEl) hintEl.textContent = data.message || "Đã gửi lại mã OTP mới.";
+        showToast("Đã gửi lại mã OTP mới", "info");
+      } else if (errEl) {
+        errEl.textContent = data.message || "Không gửi lại được mã OTP.";
+      }
+    } catch (_) {
+      if (errEl) errEl.textContent = "Lỗi kết nối khi gửi lại OTP.";
+    } finally {
+      if (resendBtn) {
+        resendBtn.disabled = false;
+        resendBtn.textContent = "Gửi lại mã OTP";
+      }
+    }
+  });
 
   document.querySelectorAll(".nav-btn").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -140,87 +537,163 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-logout")?.addEventListener("click", () => {
     stopQrScanner();
     closeStudentDetailModal();
-    localStorage.removeItem("tanthanh_user");
-    sessionStorage.removeItem("tanthanh_user");
+    try {
+      localStorage.removeItem("tanthanh_user");
+      sessionStorage.removeItem("tanthanh_user");
+    } catch (_) {}
     currentUser = null;
-    document.getElementById("dashboard-screen").classList.add("hidden");
-    document.getElementById("login-screen").classList.remove("hidden");
+    resetLoginForms();
+    const pwInput = document.getElementById("password");
+    const eyeIcon = document.getElementById("eye-icon");
+    if (pwInput) pwInput.type = "password";
+    if (eyeIcon) {
+      eyeIcon.classList.add("fa-eye");
+      eyeIcon.classList.remove("fa-eye-slash");
+    }
+    document.getElementById("dashboard-screen")?.classList.add("hidden");
+    document.getElementById("login-screen")?.classList.remove("hidden");
   });
 
-  const saved = localStorage.getItem("tanthanh_user") || sessionStorage.getItem("tanthanh_user");
+  let saved = "";
+  try {
+    saved = localStorage.getItem("tanthanh_user") || sessionStorage.getItem("tanthanh_user") || "";
+  } catch (_) {}
   if (saved) {
     try {
       currentUser = JSON.parse(saved);
-      if (currentUser && currentUser.hoTen) {
-        openDashboard(false);
+      if (currentUser && currentUser.hoTen && currentUser.vaiTro && isApiConfigured()) {
+        openDashboard();
       }
     } catch (_) {}
   }
 });
 
-// ================= ĐĂNG NHẬP =================
-document.getElementById("login-form").addEventListener("submit", async (e) => {
+// ================= ĐĂNG NHẬP & XÁC THỰC OTP (CHẠY THẬT) =================
+document.getElementById("login-form")?.addEventListener("submit", async (e) => {
   e.preventDefault();
   const username = document.getElementById("username").value.trim();
   const password = document.getElementById("password").value.trim();
-  const remember = document.getElementById("remember-me").checked;
+  const remember = Boolean(document.getElementById("remember-me")?.checked);
   const errEl = document.getElementById("login-error");
   const btn = document.getElementById("btn-login");
 
-  errEl.textContent = "";
+  if (errEl) errEl.textContent = "";
 
-  if (!isApiConfigured()) {
-    const lower = username.toLowerCase();
-    let vaiTro = "Admin";
-    if (lower.includes("ph")) vaiTro = "PhuHuynh";
-    else if (lower.includes("dd") || lower.includes("diemdanh")) vaiTro = "DiemDanh";
-    else if (lower.includes("glv")) vaiTro = "GiaoLyVien";
-
-    currentUser = {
-      username: username || "admin",
-      hoTen: vaiTro === "PhuHuynh" ? "Phụ Huynh Mẫu" : (vaiTro === "DiemDanh" ? "Cán Bộ Điểm Danh" : "Quản Trị Viên"),
-      vaiTro,
-      lopPhuTrach: vaiTro === "GiaoLyVien" ? "LOP 1" : "All"
-    };
-    openDashboard(true);
+  if (!username || !password) {
+    if (errEl) errEl.textContent = "Vui lòng nhập đầy đủ tên đăng nhập và mật khẩu.";
+    shakeLogin();
     return;
   }
 
-  btn.disabled = true;
-  btn.innerHTML = '<span>Đang đăng nhập...</span>';
+  if (!isApiConfigured()) {
+    if (errEl) {
+      errEl.textContent = "Chưa cấu hình SCRIPT_URL Google Apps Script thật trong app.js.";
+    }
+    shakeLogin();
+    return;
+  }
+
+  pendingLoginCreds = { username, password, remember };
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang đăng nhập...</span>';
+  }
 
   try {
-    const res = await fetch(SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify({ action: "login", username, password })
-    });
-    const data = await res.json();
+    const data = await postApi({ action: "login", username, password });
 
-    if (data.status === "success" && data.user) {
-      currentUser = data.user;
-      if (remember) {
-        localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
-      } else {
-        sessionStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
-      }
-      openDashboard(false);
+    if (data.status === "otp_required") {
+      showOtpStep(data.message, data.otpToken);
+    } else if (data.status === "success" && data.user) {
+      completeAuthenticatedLogin(data.user, remember);
     } else {
-      errEl.textContent = data.message || "Tên đăng nhập hoặc mật khẩu không đúng!";
+      if (errEl) errEl.textContent = data.message || "Tên đăng nhập hoặc mật khẩu không đúng!";
+      shakeLogin();
     }
-  } catch (err) {
-    errEl.textContent = "Không kết nối được Google Sheets. Kiểm tra lại link Web App hoặc quyền truy cập.";
+  } catch (_) {
+    shakeLogin();
+    if (errEl) {
+      errEl.textContent = "Không kết nối được Google Apps Script. Kiểm tra lại link Web App hoặc quyền truy cập.";
+    }
   } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<span>Đăng nhập</span> <i class="fa-solid fa-arrow-right"></i>';
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<span>Đăng nhập</span> <i class="fa-solid fa-arrow-right"></i>';
+    }
   }
 });
 
-function openDashboard(isDemoWithoutApi = false) {
-  document.getElementById("login-screen").classList.add("hidden");
-  document.getElementById("dashboard-screen").classList.remove("hidden");
+document.getElementById("otp-form")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const otp = document.getElementById("otp-code").value.trim();
+  const errEl = document.getElementById("otp-error");
+  const btn = document.getElementById("btn-verify-otp");
+  const remember = Boolean(pendingLoginCreds?.remember);
 
-  document.getElementById("display-name").textContent = currentUser.hoTen || "Người dùng";
-  document.getElementById("display-role").textContent = currentUser.vaiTro || "Thành viên";
+  if (errEl) errEl.textContent = "";
+
+  if (!isApiConfigured() || !pendingOtpToken) {
+    if (errEl) errEl.textContent = "Phiên OTP không hợp lệ hoặc chưa cấu hình SCRIPT_URL.";
+    shakeLogin();
+    return;
+  }
+
+  if (!/^\d{6}$/.test(otp)) {
+    if (errEl) errEl.textContent = "Vui lòng nhập đủ 6 chữ số OTP.";
+    shakeLogin();
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang xác thực...</span>';
+  }
+
+  try {
+    const data = await postApi({
+      action: "verifyOtp",
+      otpToken: pendingOtpToken,
+      otp
+    });
+
+    if (data.status === "success" && data.user) {
+      completeAuthenticatedLogin(data.user, remember);
+    } else {
+      if (errEl) errEl.textContent = data.message || "Mã OTP không chính xác hoặc đã hết hạn!";
+      shakeLogin();
+    }
+  } catch (_) {
+    shakeLogin();
+    if (errEl) errEl.textContent = "Không kết nối được máy chủ xác thực OTP.";
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<span>Xác nhận OTP</span> <i class="fa-solid fa-check"></i>';
+    }
+  }
+});
+
+function openDashboard() {
+  if (!isApiConfigured() || !currentUser || !currentUser.hoTen || !currentUser.vaiTro) {
+    currentUser = null;
+    document.getElementById("dashboard-screen")?.classList.add("hidden");
+    document.getElementById("login-screen")?.classList.remove("hidden");
+    const errEl = document.getElementById("login-error");
+    if (errEl && !isApiConfigured()) {
+      errEl.textContent = "Chưa cấu hình SCRIPT_URL Google Apps Script thật trong app.js.";
+    }
+    return;
+  }
+
+  document.getElementById("login-screen")?.classList.add("hidden");
+  document.getElementById("dashboard-screen")?.classList.remove("hidden");
+
+  const nameEl = document.getElementById("display-name");
+  const roleEl = document.getElementById("display-role");
+  if (nameEl) nameEl.textContent = currentUser.hoTen || "Người dùng";
+  if (roleEl) roleEl.textContent = currentUser.vaiTro || "Thành viên";
+  setupAvatar();
 
   const isParent = isParentUser();
   const isAttendanceOnly = isAttendanceOnlyUser();
@@ -238,16 +711,20 @@ function openDashboard(isDemoWithoutApi = false) {
   const btnSaveScores = document.getElementById("btn-save-scores");
   const btnSaveEval = document.getElementById("btn-save-evaluations");
 
-  attSelect.disabled = false;
-  scoreSelect.disabled = false;
+  if (attSelect) attSelect.disabled = false;
+  if (scoreSelect) scoreSelect.disabled = false;
   if (filterStudentSelect) filterStudentSelect.disabled = false;
 
   const assignedClass = getAssignedClassForStaff();
   if (assignedClass) {
-    attSelect.value = assignedClass;
-    scoreSelect.value = assignedClass;
-    attSelect.disabled = true;
-    scoreSelect.disabled = true;
+    if (attSelect) {
+      attSelect.value = assignedClass;
+      attSelect.disabled = true;
+    }
+    if (scoreSelect) {
+      scoreSelect.value = assignedClass;
+      scoreSelect.disabled = true;
+    }
     if (filterStudentSelect) {
       filterStudentSelect.value = assignedClass;
     }
@@ -262,15 +739,13 @@ function openDashboard(isDemoWithoutApi = false) {
     btnSaveEval.classList.toggle("hidden", isAttendanceOnly);
   }
 
-  document.getElementById("page-title").textContent = isParent
-    ? "Danh Sách Học Sinh"
-    : "Bảng Điều Khiển Giáo Lý";
+  const pageTitle = document.getElementById("page-title");
+  if (pageTitle) {
+    pageTitle.textContent = isParent ? "Danh sách học sinh" : "Bảng điều khiển giáo lý";
+  }
 
   switchTab(isParent ? "parent-children" : "overview");
-
-  if (!isDemoWithoutApi && isApiConfigured()) {
-    loadDataByDate(getTodayStr());
-  }
+  loadDataByDate(getTodayStr());
 }
 
 function switchTab(tabName) {
@@ -295,6 +770,21 @@ function switchTab(tabName) {
     activePanel.classList.remove("hidden");
     void activePanel.offsetWidth;
     activePanel.classList.add("anim-tab");
+  }
+
+  const titles = {
+    overview: "Bảng điều khiển giáo lý",
+    attendance: "Điểm danh",
+    scores: "Bảng điểm",
+    students: "Danh sách thiếu nhi",
+    "parent-children": "Danh sách học sinh"
+  };
+  const titleEl = document.getElementById("page-title");
+  if (titleEl && titles[tabName] && titleEl.textContent !== titles[tabName]) {
+    titleEl.textContent = titles[tabName];
+    titleEl.classList.remove("swap");
+    void titleEl.offsetWidth;
+    titleEl.classList.add("swap");
   }
 }
 
@@ -329,14 +819,15 @@ async function loadDataByDate(dateStr) {
       const totalParishStudents = data.stats.totalStudents ?? allStudentsData.length;
       const markedToday = allStudentsData.filter(s => String(s.trangThai || "").trim() !== "").length;
 
-      document.getElementById("stat-students").textContent = totalParishStudents;
-      document.getElementById("stat-classes").textContent = data.stats.activeClasses ?? 0;
-      document.getElementById("stat-comat").textContent = data.stats.coMat ?? 0;
-      document.getElementById("stat-vangmat").textContent = data.stats.vangMat ?? 0;
+      animateNumber("stat-students", totalParishStudents, 1200);
+      animateNumber("stat-classes", data.stats.activeClasses ?? 0, 1000);
+      animateNumber("stat-comat", data.stats.coMat ?? 0, 1000);
+      animateNumber("stat-vangmat", data.stats.vangMat ?? 0, 1000);
 
       const tongEl = document.getElementById("stat-tong");
       if (tongEl) {
-        tongEl.textContent = `${markedToday}/${totalParishStudents}`;
+        animateNumber(tongEl, markedToday, 1000, n => `${n}/${totalParishStudents}`);
+        setRing(markedToday, totalParishStudents);
       }
     }
 
@@ -370,31 +861,38 @@ async function loadDataByDate(dateStr) {
 // ================= ĐIỂM DANH + VẮNG (PHÉP / KHÔNG PHÉP) + GIỜ PHÚT GIÂY =================
 function renderAttendanceTable() {
   if (isParentUser()) return;
-  const selectedClass = document.getElementById("att-class-select").value;
+  const selectedClass = document.getElementById("att-class-select")?.value || "";
   const tbody = document.getElementById("attendance-table-body");
+  if (!tbody) return;
   const rows = allStudentsData.filter(s => s.lop === selectedClass);
+
+  const classChanged = selectedClass !== lastAttClass;
+  lastAttClass = selectedClass;
+  tbody.classList.toggle("stagger", classChanged);
+
+  updateAttSummary(rows);
 
   if (rows.length === 0) {
     tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Lớp ${selectedClass} chưa có học sinh.</td></tr>`;
     return;
   }
 
-  tbody.innerHTML = rows.map(st => {
+  tbody.innerHTML = rows.map((st, idx) => {
     const key = `${st.lop}_${st.maHS}`;
     const cur = attendanceDraft[key] || { trangThai: "", gioDiemDanh: "", ghiChu: "" };
     const absentActive = isAbsentStatus(cur.trangThai);
 
     return `
-      <tr>
+      <tr data-key="${key}" style="--i:${Math.min(idx, 14)}">
         <td><strong>${st.maHS}</strong></td>
         <td>
-          <span style="color:#64748b;font-size:12px;">${st.tenThanh}</span><br/>
+          <span style="color:#5e6785;font-size:12px;">${st.tenThanh || ""}</span><br/>
           <strong>${st.hoTen}</strong>
         </td>
         <td>
           <div class="status-group">
-            <button type="button" class="st-btn ${cur.trangThai === "CoMat" ? "active-present" : ""}" onclick="selectStatus('${key}','CoMat')">✅ Có mặt</button>
-            <button type="button" class="st-btn ${absentActive ? "active-absent" : ""}" onclick="selectStatus('${key}','VangPhep')">❌ Vắng</button>
+            <button type="button" class="st-btn ${cur.trangThai === "CoMat" ? "active-present" : ""}" onclick="selectStatus('${key}','CoMat')"><i class="fa-solid fa-check"></i> Có mặt</button>
+            <button type="button" class="st-btn ${absentActive ? "active-absent" : ""}" onclick="selectStatus('${key}','VangPhep')"><i class="fa-solid fa-xmark"></i> Vắng</button>
             ${absentActive ? `
               <span class="sub-status-group">
                 <button type="button" class="st-btn sub-btn ${cur.trangThai === "VangPhep" ? "active-excused" : ""}" onclick="selectStatus('${key}','VangPhep')">Phép</button>
@@ -419,6 +917,7 @@ function selectStatus(key, status, customTime = null) {
   attendanceDraft[key].trangThai = status;
   attendanceDraft[key].gioDiemDanh = customTime || getNowTimeHMS();
   renderAttendanceTable();
+  popStatus(key);
 }
 
 function updateNote(key, note) {
@@ -427,7 +926,7 @@ function updateNote(key, note) {
 }
 
 function markAllPresent() {
-  const selectedClass = document.getElementById("att-class-select").value;
+  const selectedClass = document.getElementById("att-class-select")?.value || "";
   const nowTime = getNowTimeHMS();
   allStudentsData.filter(s => s.lop === selectedClass).forEach(st => {
     const key = `${st.lop}_${st.maHS}`;
@@ -440,9 +939,9 @@ function markAllPresent() {
 
 async function saveAttendance() {
   if (isParentUser() || !isApiConfigured()) return;
-  const date = document.getElementById("att-date").value;
+  const date = document.getElementById("att-date")?.value || getTodayStr();
   const assignedClass = getAssignedClassForStaff();
-  const lop = assignedClass || document.getElementById("att-class-select").value;
+  const lop = assignedClass || document.getElementById("att-class-select")?.value || "";
   const btn = document.getElementById("btn-save-att");
   const nowFallback = getNowTimeHMS();
 
@@ -459,33 +958,34 @@ async function saveAttendance() {
     };
   });
 
-  btn.disabled = true;
-  btn.innerHTML = '<span>Đang lưu...</span>';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang lưu...</span>';
+  }
 
   try {
-    const res = await fetch(SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "saveBulkAttendance",
-        date,
-        lop,
-        records,
-        username: currentUser.username || "",
-        nguoiDiemDanh: currentUser.hoTen
-      })
+    const data = await postApi({
+      action: "saveBulkAttendance",
+      date,
+      lop,
+      records,
+      username: currentUser.username || "",
+      nguoiDiemDanh: currentUser.hoTen
     });
-    const data = await res.json();
     if (data.status === "success") {
-      alert(`✅ Đã lưu điểm danh lớp ${lop} ngày ${date.split("-").reverse().join("/")}`);
+      notify(`✅ Đã lưu điểm danh lớp ${lop} ngày ${date.split("-").reverse().join("/")}`);
+      burstConfetti(btn);
       loadDataByDate(date);
     } else {
-      alert(data.message || "Lưu điểm danh thất bại.");
+      notify(data.message || "Lưu điểm danh thất bại.");
     }
-  } catch (err) {
-    alert("Lỗi kết nối khi lưu điểm danh.");
+  } catch (_) {
+    notify("Lỗi kết nối khi lưu điểm danh.");
   } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu điểm danh';
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu điểm danh';
+    }
   }
 }
 
@@ -493,18 +993,20 @@ async function saveAttendance() {
 async function toggleQrScanner() {
   unlockScanAudio();
   const box = document.getElementById("qr-scanner-box");
+  if (!box) return;
   if (!box.classList.contains("hidden")) {
     await stopQrScanner();
     return;
   }
 
   if (typeof Html5Qrcode === "undefined") {
-    alert("Thư viện quét QR chưa tải được. Kiểm tra kết nối mạng.");
+    notify("Thư viện quét QR chưa tải được. Kiểm tra kết nối mạng.");
     return;
   }
 
   box.classList.remove("hidden");
-  document.getElementById("qr-scan-status").textContent = "Đang bật camera...";
+  const statusEl = document.getElementById("qr-scan-status");
+  if (statusEl) statusEl.textContent = "Đang bật camera...";
 
   try {
     qrScannerInstance = new Html5Qrcode("qr-reader");
@@ -514,9 +1016,9 @@ async function toggleQrScanner() {
       (decodedText) => handleQrDecoded(decodedText),
       () => {}
     );
-    document.getElementById("qr-scan-status").textContent = "Sẵn sàng quét: đưa mã QR của học sinh vào khung.";
-  } catch (err) {
-    document.getElementById("qr-scan-status").textContent = "Không mở được camera. Hãy cấp quyền camera cho trình duyệt.";
+    if (statusEl) statusEl.textContent = "Sẵn sàng quét: đưa mã QR của học sinh vào khung.";
+  } catch (_) {
+    if (statusEl) statusEl.textContent = "Không mở được camera. Hãy cấp quyền camera cho trình duyệt.";
   }
 }
 
@@ -529,6 +1031,7 @@ async function stopQrScanner() {
     } catch (_) {}
     qrScannerInstance = null;
   }
+  box?.classList.remove("scan-ok");
   box?.classList.add("hidden");
 }
 
@@ -552,21 +1055,23 @@ function handleQrDecoded(rawText) {
   const statusEl = document.getElementById("qr-scan-status");
   if (!student) {
     playScanBeep(false);
-    statusEl.textContent = `Không tìm thấy học sinh cho mã QR: ${clean}`;
+    if (statusEl) statusEl.textContent = `Không tìm thấy học sinh cho mã QR: ${clean}`;
     return;
   }
 
   const assignedClass = getAssignedClassForStaff();
   if (assignedClass && String(student.lop || "").trim().toUpperCase() !== assignedClass) {
     playScanBeep(false);
-    statusEl.textContent = `⛔ Học sinh ${student.hoTen} thuộc lớp ${student.lop}, không thuộc lớp ${assignedClass} bạn phụ trách!`;
+    if (statusEl) {
+      statusEl.textContent = `⛔ Học sinh ${student.hoTen} thuộc lớp ${student.lop}, không thuộc lớp ${assignedClass} bạn phụ trách!`;
+    }
     return;
   }
 
   playScanBeep(true);
 
   const attSelect = document.getElementById("att-class-select");
-  if (!attSelect.disabled && attSelect.value !== student.lop) {
+  if (attSelect && !attSelect.disabled && attSelect.value !== student.lop) {
     attSelect.value = student.lop;
   }
 
@@ -577,7 +1082,16 @@ function handleQrDecoded(rawText) {
   attendanceDraft[key].gioDiemDanh = scanTime;
 
   renderAttendanceTable();
-  statusEl.textContent = `✅ Đã điểm danh Có mặt: ${student.tenThanh ? student.tenThanh + " " : ""}${student.hoTen} (${student.maHS}) lúc ${scanTime}`;
+  flashRow(key, true);
+  const scanBox = document.getElementById("qr-scanner-box");
+  if (scanBox) {
+    scanBox.classList.remove("scan-ok");
+    void scanBox.offsetWidth;
+    scanBox.classList.add("scan-ok");
+  }
+  if (statusEl) {
+    statusEl.textContent = `✅ Đã điểm danh Có mặt: ${student.tenThanh ? student.tenThanh + " " : ""}${student.hoTen} (${student.maHS}) lúc ${scanTime}`;
+  }
 }
 
 function openStudentQrModal(lop, maHS) {
@@ -585,32 +1099,40 @@ function openStudentQrModal(lop, maHS) {
   if (!st) return;
 
   currentQrStudent = st;
-  document.getElementById("qr-modal-class").textContent = st.lop;
-  document.getElementById("qr-modal-name").textContent = `${st.tenThanh ? st.tenThanh + " " : ""}${st.hoTen}`;
-  document.getElementById("qr-modal-id").textContent = `Mã HS: ${st.maHS}`;
-
+  const classEl = document.getElementById("qr-modal-class");
+  const nameEl = document.getElementById("qr-modal-name");
+  const idEl = document.getElementById("qr-modal-id");
   const qrBox = document.getElementById("qr-canvas-box");
-  qrBox.innerHTML = "";
-  new QRCode(qrBox, {
-    text: `${st.lop}|${st.maHS}`,
-    width: 190,
-    height: 190,
-    correctLevel: QRCode.CorrectLevel.M
-  });
 
-  document.getElementById("qr-modal").classList.remove("hidden");
+  if (classEl) classEl.textContent = st.lop;
+  if (nameEl) nameEl.textContent = `${st.tenThanh ? st.tenThanh + " " : ""}${st.hoTen}`;
+  if (idEl) idEl.textContent = `Mã HS: ${st.maHS}`;
+
+  if (qrBox && typeof QRCode !== "undefined") {
+    qrBox.innerHTML = "";
+    new QRCode(qrBox, {
+      text: `${st.lop}|${st.maHS}`,
+      width: 190,
+      height: 190,
+      correctLevel: QRCode.CorrectLevel.M
+    });
+  }
+
+  document.getElementById("qr-modal")?.classList.remove("hidden");
 }
 
 function closeQrModal(e) {
-  if (e && e.target !== document.getElementById("qr-modal")) return;
-  document.getElementById("qr-modal").classList.add("hidden");
+  const modal = document.getElementById("qr-modal");
+  if (!modal) return;
+  if (e && e.target !== modal) return;
+  modal.classList.add("hidden");
 }
 
 function downloadCurrentQr() {
   if (!currentQrStudent) return;
   const box = document.getElementById("qr-canvas-box");
-  const img = box.querySelector("img");
-  const canvas = box.querySelector("canvas");
+  const img = box?.querySelector("img");
+  const canvas = box?.querySelector("canvas");
   const dataUrl = img ? img.src : (canvas ? canvas.toDataURL("image/png") : "");
   if (!dataUrl) return;
 
@@ -622,19 +1144,23 @@ function downloadCurrentQr() {
 
 // ================= ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA) =================
 function calcAverage(lessons, tests) {
-  const nums = [...(lessons || []), ...(tests || [])]
-    .map(Number)
-    .filter(n => !Number.isNaN(n) && n !== "");
+  const nums = [...toValidScores(lessons), ...toValidScores(tests)];
   if (nums.length === 0) return "-";
   return (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1);
 }
 
 function renderScoresTable() {
+  _renderScoresTable();
+  tintAllScores();
+}
+
+function _renderScoresTable() {
   if (isParentUser()) return;
-  const selectedClass = document.getElementById("score-class-select").value;
-  const viewMode = document.getElementById("score-view-mode").value;
+  const selectedClass = document.getElementById("score-class-select")?.value || "";
+  const viewMode = document.getElementById("score-view-mode")?.value || "tests";
   const thead = document.getElementById("scores-thead");
   const tbody = document.getElementById("scores-tbody");
+  if (!thead || !tbody) return;
   const rows = allStudentsData.filter(s => s.lop === selectedClass);
   const readOnlyAttr = isAttendanceOnlyUser() ? "disabled" : "";
 
@@ -642,7 +1168,7 @@ function renderScoresTable() {
     thead.innerHTML = `
       <tr>
         <th>Mã</th>
-        <th>Tên Thánh & Họ Tên</th>
+        <th>Tên Thánh &amp; Họ Tên</th>
         <th>KT Lần 1</th>
         <th>KT Lần 2</th>
         <th>KT Lần 3</th>
@@ -653,7 +1179,7 @@ function renderScoresTable() {
   } else {
     let cols = "";
     for (let i = 1; i <= 30; i++) cols += `<th>B${i}</th>`;
-    thead.innerHTML = `<tr><th>Mã HS</th><th>Tên Thánh & Họ Tên</th>${cols}</tr>`;
+    thead.innerHTML = `<tr><th>Mã HS</th><th>Tên Thánh &amp; Họ Tên</th>${cols}</tr>`;
   }
 
   if (rows.length === 0) {
@@ -669,14 +1195,14 @@ function renderScoresTable() {
     const d = scoresDraft[key];
 
     if (viewMode === "tests") {
-      const lessonNums = d.lessons.map(Number).filter(n => !Number.isNaN(n) && n !== "");
+      const lessonNums = toValidScores(d.lessons);
       const avgL = lessonNums.length ? (lessonNums.reduce((a, b) => a + b, 0) / lessonNums.length).toFixed(1) : "-";
       const avgAll = calcAverage(d.lessons, d.tests);
 
       return `
         <tr>
           <td><strong>${st.maHS}</strong></td>
-          <td><span style="color:#64748b;font-size:12px;">${st.tenThanh}</span><br/><strong>${st.hoTen}</strong></td>
+          <td><span style="color:#64748b;font-size:12px;">${st.tenThanh || ""}</span><br/><strong>${st.hoTen}</strong></td>
           <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[0]}" onchange="updateTestScore('${key}',0,this.value)" /></td>
           <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[1]}" onchange="updateTestScore('${key}',1,this.value)" /></td>
           <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[2]}" onchange="updateTestScore('${key}',2,this.value)" /></td>
@@ -694,26 +1220,35 @@ function renderScoresTable() {
   }).join("");
 }
 
+function parseScoreInput(val) {
+  if (isEmptyScoreVal(val)) return "";
+  const num = Number(val);
+  if (!Number.isFinite(num)) return "";
+  return Math.min(10, Math.max(0, num));
+}
+
 function updateTestScore(key, idx, val) {
   if (isAttendanceOnlyUser()) return;
-  scoresDraft[key].tests[idx] = val === "" ? "" : Number(val);
+  if (!scoresDraft[key]) scoresDraft[key] = { lessons: new Array(30).fill(""), tests: ["", "", ""] };
+  scoresDraft[key].tests[idx] = parseScoreInput(val);
   renderScoresTable();
 }
 
 function updateLessonScore(key, idx, val) {
   if (isAttendanceOnlyUser()) return;
-  scoresDraft[key].lessons[idx] = val === "" ? "" : Number(val);
+  if (!scoresDraft[key]) scoresDraft[key] = { lessons: new Array(30).fill(""), tests: ["", "", ""] };
+  scoresDraft[key].lessons[idx] = parseScoreInput(val);
 }
 
 async function saveScores() {
   if (isParentUser() || !isApiConfigured()) return;
   if (isAttendanceOnlyUser()) {
-    alert("⛔ Tài khoản vai trò DiemDanh chỉ được điểm danh, không có quyền thay đổi điểm số!");
+    notify("⛔ Tài khoản vai trò DiemDanh chỉ được điểm danh, không có quyền thay đổi điểm số!");
     return;
   }
 
   const assignedClass = getAssignedClassForStaff();
-  const lop = assignedClass || document.getElementById("score-class-select").value;
+  const lop = assignedClass || document.getElementById("score-class-select")?.value || "";
   const btn = document.getElementById("btn-save-scores");
 
   const scores = allStudentsData.filter(s => s.lop === lop).map(st => {
@@ -728,31 +1263,32 @@ async function saveScores() {
     };
   });
 
-  btn.disabled = true;
-  btn.innerHTML = '<span>Đang lưu...</span>';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang lưu...</span>';
+  }
 
   try {
-    const res = await fetch(SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "saveScores",
-        lop,
-        scores,
-        username: currentUser.username || ""
-      })
+    const data = await postApi({
+      action: "saveScores",
+      lop,
+      scores,
+      username: currentUser.username || ""
     });
-    const data = await res.json();
     if (data.status === "success") {
-      alert(`✅ Đã lưu điểm cho ${lop}`);
-      loadDataByDate(document.getElementById("att-date").value);
+      notify(`✅ Đã lưu điểm cho ${lop}`);
+      burstConfetti(btn);
+      loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {
-      alert(data.message || "Lưu điểm thất bại.");
+      notify(data.message || "Lưu điểm thất bại.");
     }
-  } catch (err) {
-    alert("Lỗi kết nối khi lưu bảng điểm.");
+  } catch (_) {
+    notify("Lỗi kết nối khi lưu bảng điểm.");
   } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu bảng điểm';
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu bảng điểm';
+    }
   }
 }
 
@@ -760,6 +1296,7 @@ async function saveScores() {
 function renderAllStudentsTable(filterClass) {
   if (isParentUser()) return;
   const tbody = document.getElementById("all-students-body");
+  if (!tbody) return;
   const rows = filterClass === "ALL" ? allStudentsData : allStudentsData.filter(s => s.lop === filterClass);
   const canInspect = canInspectStudentDetail();
 
@@ -783,10 +1320,10 @@ function renderAllStudentsTable(filterClass) {
       <tr>
         <td><strong>${st.maHS}</strong></td>
         <td>${st.lop}</td>
-        <td>${st.tenThanh}</td>
+        <td>${st.tenThanh || ""}</td>
         <td>${nameCellHtml}</td>
-        <td>${st.ngaySinh}</td>
-        <td>${st.phuHuynh}</td>
+        <td>${st.ngaySinh || ""}</td>
+        <td>${st.phuHuynh || ""}</td>
         <td>
           <select class="eval-select ${evalClass}" ${editable ? "" : "disabled"} onchange="updateEvaluation('${key}', this.value)">
             <option value="DangHoc" ${evalVal === "DangHoc" ? "selected" : ""}>Đang học</option>
@@ -822,30 +1359,31 @@ async function saveEvaluations() {
       ketQuaCuoiNam: evaluationsDraft[`${st.lop}_${st.maHS}`] || "DangHoc"
     }));
 
-  btn.disabled = true;
-  btn.innerHTML = '<span>Đang lưu...</span>';
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang lưu...</span>';
+  }
 
   try {
-    const res = await fetch(SCRIPT_URL, {
-      method: "POST",
-      body: JSON.stringify({
-        action: "saveEvaluations",
-        items,
-        username: currentUser.username || ""
-      })
+    const data = await postApi({
+      action: "saveEvaluations",
+      items,
+      username: currentUser.username || ""
     });
-    const data = await res.json();
     if (data.status === "success") {
-      alert("✅ Đã lưu đánh giá cuối năm thành công!");
-      loadDataByDate(document.getElementById("att-date").value);
+      notify("✅ Đã lưu đánh giá cuối năm thành công!");
+      burstConfetti(btn);
+      loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {
-      alert(data.message || "Lưu đánh giá thất bại.");
+      notify(data.message || "Lưu đánh giá thất bại.");
     }
-  } catch (err) {
-    alert("Lỗi kết nối khi lưu đánh giá.");
+  } catch (_) {
+    notify("Lỗi kết nối khi lưu đánh giá.");
   } finally {
-    btn.disabled = false;
-    btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu đánh giá';
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu đánh giá';
+    }
   }
 }
 
@@ -895,7 +1433,7 @@ function buildStudentDetailCardHtml(child) {
   const avgAll = calcAverage(lessons, tests);
 
   const lessonsHtml = lessons.map((v, i) => `
-    <div class="lesson-cell"><span>B${i + 1}</span><strong>${v === "" ? "-" : v}</strong></div>
+    <div class="lesson-cell tone-${toneOf(v)}" style="animation:riseIn .45s var(--ease) both;animation-delay:${i * 14}ms"><span>B${i + 1}</span><strong>${isEmptyScoreVal(v) ? "-" : v}</strong></div>
   `).join("");
 
   return `
@@ -924,9 +1462,9 @@ function buildStudentDetailCardHtml(child) {
 
       <div class="sec-label">3 Lần Kiểm tra</div>
       <div class="tests-grid">
-        <div class="test-cell"><span>KT 1</span><strong>${tests[0] === "" ? "-" : tests[0]}</strong></div>
-        <div class="test-cell"><span>KT 2</span><strong>${tests[1] === "" ? "-" : tests[1]}</strong></div>
-        <div class="test-cell"><span>KT 3</span><strong>${tests[2] === "" ? "-" : tests[2]}</strong></div>
+        <div class="test-cell"><span>KT 1</span><strong>${isEmptyScoreVal(tests[0]) ? "-" : tests[0]}</strong></div>
+        <div class="test-cell"><span>KT 2</span><strong>${isEmptyScoreVal(tests[1]) ? "-" : tests[1]}</strong></div>
+        <div class="test-cell"><span>KT 3</span><strong>${isEmptyScoreVal(tests[2]) ? "-" : tests[2]}</strong></div>
       </div>
 
       <div class="sec-label">30 Bài học</div>
@@ -970,6 +1508,7 @@ function evaluationPill(code) {
 
 function renderParentChildrenView(list) {
   const box = document.getElementById("parent-children-container");
+  if (!box) return;
   if (!list || list.length === 0) {
     box.innerHTML = '<div class="panel-card empty-cell">Tài khoản chưa liên kết với học sinh nào.</div>';
     return;
@@ -983,7 +1522,7 @@ function renderParentChildrenView(list) {
     const avgAll = calcAverage(lessons, tests);
 
     const lessonsHtml = lessons.map((v, i) => `
-      <div class="lesson-cell"><span>B${i + 1}</span><strong>${v === "" ? "-" : v}</strong></div>
+      <div class="lesson-cell tone-${toneOf(v)}" style="animation:riseIn .45s var(--ease) both;animation-delay:${i * 14}ms"><span>B${i + 1}</span><strong>${isEmptyScoreVal(v) ? "-" : v}</strong></div>
     `).join("");
 
     return `
@@ -1012,9 +1551,9 @@ function renderParentChildrenView(list) {
 
         <div class="sec-label">3 Lần Kiểm tra</div>
         <div class="tests-grid">
-          <div class="test-cell"><span>KT 1</span><strong>${tests[0] === "" ? "-" : tests[0]}</strong></div>
-          <div class="test-cell"><span>KT 2</span><strong>${tests[1] === "" ? "-" : tests[1]}</strong></div>
-          <div class="test-cell"><span>KT 3</span><strong>${tests[2] === "" ? "-" : tests[2]}</strong></div>
+          <div class="test-cell"><span>KT 1</span><strong>${isEmptyScoreVal(tests[0]) ? "-" : tests[0]}</strong></div>
+          <div class="test-cell"><span>KT 2</span><strong>${isEmptyScoreVal(tests[1]) ? "-" : tests[1]}</strong></div>
+          <div class="test-cell"><span>KT 3</span><strong>${isEmptyScoreVal(tests[2]) ? "-" : tests[2]}</strong></div>
         </div>
 
         <div class="sec-label">30 Bài học</div>

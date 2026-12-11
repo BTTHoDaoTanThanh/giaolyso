@@ -1,6 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-// Thay link Web App Google Apps Script thật của em vào đây:
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwdwkKgIoi540NEdpKKOe9dNFy1_1OXFiMKzBfwE2o_ee1ysZTn5mfpEHRIvUX4tR9FvA/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwxXxg0XUcZ7BegJ7FmA_aRowWMCEiiWCkX9roxIzUcEheTMdGJZ3z3nzX69BUyJtR0Jg/exec";
 
 let currentUser = null;
 let pendingOtpToken = "";
@@ -792,14 +791,28 @@ function switchTab(tabName) {
 async function loadDataByDate(dateStr) {
   if (!isApiConfigured()) return;
 
+  const isParent = isParentUser();
+  const parentBox = document.getElementById("parent-children-container");
+  if (isParent && parentBox) {
+    parentBox.innerHTML = '<div class="panel-card empty-cell"><i class="fa-solid fa-circle-notch fa-spin"></i> Đang tải thông tin học sinh...</div>';
+  }
+
   try {
     const res = await fetch(`${SCRIPT_URL}?action=getData&date=${encodeURIComponent(dateStr)}`);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
     const data = await res.json();
-    if (data.status !== "success") return;
+    if (!data || data.status !== "success") {
+      if (isParent) {
+        renderParentChildrenView([]);
+      }
+      return;
+    }
 
-    let studentsList = data.students || [];
+    let studentsList = Array.isArray(data.students) ? data.students : [];
 
-    if (isParentUser()) {
+    if (isParent) {
       const allowedIds = String(currentUser.lopPhuTrach || "")
         .split(",")
         .map(s => s.trim().toUpperCase())
@@ -855,6 +868,9 @@ async function loadDataByDate(dateStr) {
     renderAllStudentsTable(currentFilter);
   } catch (err) {
     console.error("Lỗi tải dữ liệu:", err);
+    if (isParent && parentBox) {
+      parentBox.innerHTML = '<div class="panel-card empty-cell">Không tải được dữ liệu học sinh. Vui lòng thử lại.</div>';
+    }
   }
 }
 
@@ -1509,7 +1525,7 @@ function evaluationPill(code) {
 function renderParentChildrenView(list) {
   const box = document.getElementById("parent-children-container");
   if (!box) return;
-  if (!list || list.length === 0) {
+  if (!Array.isArray(list) || list.length === 0) {
     box.innerHTML = '<div class="panel-card empty-cell">Tài khoản chưa liên kết với học sinh nào.</div>';
     return;
   }
@@ -1517,8 +1533,10 @@ function renderParentChildrenView(list) {
   box.innerHTML = list.map(child => {
     const sum = child.attendanceSummary || { coMat: 0, vangMat: 0, logs: [] };
     const counts = getAttendanceCounts(sum);
-    const lessons = Array.isArray(child.lessons) ? child.lessons : new Array(30).fill("");
-    const tests = Array.isArray(child.tests) ? child.tests : ["", "", ""];
+    const lessons = Array.isArray(child.lessons) ? child.lessons.slice(0, 30) : new Array(30).fill("");
+    while (lessons.length < 30) lessons.push("");
+    const tests = Array.isArray(child.tests) ? child.tests.slice(0, 3) : ["", "", ""];
+    while (tests.length < 3) tests.push("");
     const avgAll = calcAverage(lessons, tests);
 
     const lessonsHtml = lessons.map((v, i) => `
@@ -1529,8 +1547,8 @@ function renderParentChildrenView(list) {
       <div class="panel-card">
         <div class="child-top">
           <div>
-            <span class="kpi-tag teal">${child.lop} • Mã HS: ${child.maHS}</span>
-            <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen}</h3>
+            <span class="kpi-tag teal">${child.lop || ""} • Mã HS: ${child.maHS || ""}</span>
+            <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen || ""}</h3>
             <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
           </div>
           <div class="child-summary-right">

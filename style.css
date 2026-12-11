@@ -1135,7 +1135,6 @@ tr.flash td { animation: rowFlash 1.8s ease both; }
 
 @media (max-width: 520px) {
   .tests-grid { gap: 8px; }
-  .profile-meta { display: none; }
 }
 
 /* =====================================================

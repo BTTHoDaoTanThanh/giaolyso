@@ -1371,3 +1371,39 @@ tr.flash td { animation: rowFlash 1.8s ease both; }
     border-radius: 20px;
   }
 }
+/* Giữ tên và vai trò luôn hiển thị rõ trên điện thoại */
+.topbar,
+.topbar-right,
+.user-chip {
+  max-width: 100%;
+}
+
+.user-chip {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.user-chip > div,
+#display-name,
+#display-role {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .topbar-right {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .user-chip > div,
+  #display-name,
+  #display-role {
+    display: block !important;
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+}

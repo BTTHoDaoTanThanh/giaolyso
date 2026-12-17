@@ -1,5 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz1q3c4RahNCGRyqGI5Jr81V5kod__EfwhZGngXlLx6a2VJPolEN2h5mb2Y104rfum6ZQ/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbywcaQZrVvjVRUU-o6lXOcXULVtpJBR02W1aWGSh3Ka9HbTA26TKaw-P_-zgaXjDnnh6A/exec";
 
 let currentUser = null;
 let pendingOtpToken = "";
@@ -440,7 +440,7 @@ function resetLoginForms() {
   const otpInput = document.getElementById("otp-code");
   const otpErr = document.getElementById("otp-error");
   const loginErr = document.getElementById("login-error");
-  if (userDisp) userDisp.textContent = "Giáo Lý Viên";
+  if (userDisp) userDisp.textContent = "Giáo Lý Viên / Điểm Danh";
   if (otpInput) otpInput.value = "";
   if (otpErr) otpErr.textContent = "";
   if (loginErr) loginErr.textContent = "";
@@ -470,7 +470,7 @@ function showOtpStep(data, fallbackUsername = "") {
     payload.user?.username ||
     pendingLoginCreds?.username ||
     fallbackUsername ||
-    "Giáo Lý Viên";
+    "Giáo Lý Viên / Điểm Danh";
 
   const maskedEmail =
     payload.maskedEmail ||
@@ -967,64 +967,153 @@ function getVisibleNotices() {
   });
 }
 
+function readNoticesStorageKey() {
+  const userKey = String(currentUser?.username || currentUser?.hoTen || "guest")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, "_");
+  return `tanthanh_read_notices_${userKey}`;
+}
+
+function getNoticeItemKey(notice, index = 0) {
+  if (notice && notice.id !== undefined && notice.id !== null && String(notice.id).trim() !== "") {
+    return `id:${String(notice.id).trim()}`;
+  }
+  return `fallback:${String(notice?.tieuDe || "")}|${String(notice?.ngayDang || "")}|${index}`;
+}
+
+function getReadNoticeKeys() {
+  try {
+    const raw = localStorage.getItem(readNoticesStorageKey());
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw);
+    return new Set(Array.isArray(arr) ? arr.map(String) : []);
+  } catch (_) {
+    return new Set();
+  }
+}
+
+function saveReadNoticeKeys(keySet) {
+  try {
+    localStorage.setItem(readNoticesStorageKey(), JSON.stringify(Array.from(keySet)));
+  } catch (_) {}
+}
+
+function isNoticeRead(notice, index = 0, readSet = null) {
+  if (isAdminUser()) return false;
+  const set = readSet || getReadNoticeKeys();
+  return set.has(getNoticeItemKey(notice, index));
+}
+
+function toggleNoticeRead(noticeKey) {
+  if (isAdminUser()) return;
+  if (!noticeKey) return;
+  const set = getReadNoticeKeys();
+  const nextRead = !set.has(noticeKey);
+  if (nextRead) {
+    set.add(noticeKey);
+  } else {
+    set.delete(noticeKey);
+  }
+  saveReadNoticeKeys(set);
+  renderNoticesList();
+  showToast(
+    nextRead ? "Đã đánh dấu thông báo là đã đọc" : "Đã đánh dấu thông báo là chưa đọc",
+    "info"
+  );
+}
+
 function renderNoticesList() {
   const listEl = document.getElementById("notices-list");
   const badgeEl = document.getElementById("nav-notice-badge");
   const visible = getVisibleNotices();
+  const isAdmin = isAdminUser();
   const canDelete = canDeleteNotice();
+  const showReadControls = !isAdmin;
+  const readSet = showReadControls ? getReadNoticeKeys() : new Set();
+
+  const unreadList = showReadControls
+    ? visible.filter((n, idx) => !isNoticeRead(n, idx, readSet))
+    : [];
 
   if (badgeEl) {
-    badgeEl.textContent = String(visible.length);
-    badgeEl.classList.toggle("hidden", visible.length === 0);
+    if (isAdmin) {
+      badgeEl.textContent = "0";
+      badgeEl.classList.add("hidden");
+    } else {
+      badgeEl.textContent = String(unreadList.length);
+      badgeEl.classList.toggle("hidden", unreadList.length === 0);
+    }
   }
 
-  if (!listEl) return;
+  if (listEl) {
+    if (!visible.length) {
+      listEl.innerHTML = '<div class="empty-cell">Hiện chưa có thông báo nào dành cho bạn.</div>';
+      return;
+    }
 
-  if (!visible.length) {
-    listEl.innerHTML = '<div class="empty-cell">Hiện chưa có thông báo nào dành cho bạn.</div>';
-    return;
+    listEl.innerHTML = visible.map((n, idx) => {
+      const isImportant = String(n.uuTien || "").trim().toLowerCase() === "quantrong";
+      const isRead = showReadControls && isNoticeRead(n, idx, readSet);
+      const noticeKey = getNoticeItemKey(n, idx);
+      const targetLabel = formatNoticeTarget(n.doiTuong);
+      const safeId = escapeHtml(n.id || "");
+      const safeKey = escapeHtml(noticeKey);
+      const safeTitle = escapeHtml(n.tieuDe || "Thông báo");
+
+      return `
+        <article class="notice-item ${isImportant ? "important" : ""} ${isRead ? "is-read" : ""}">
+          <div class="notice-item-head">
+            <div class="notice-tags">
+              <span class="notice-badge ${isImportant ? "urgent" : "normal"}">
+                <i class="fa-solid ${isImportant ? "fa-circle-exclamation" : "fa-bullhorn"}"></i>
+                ${isImportant ? "Quan trọng" : "Thông báo"}
+              </span>
+              <span class="notice-target">${escapeHtml(targetLabel)}</span>
+              ${showReadControls && isRead ? `
+                <span class="notice-read-tag">
+                  <i class="fa-solid fa-check-double"></i> Đã đọc
+                </span>
+              ` : ""}
+            </div>
+            <div class="notice-head-right">
+              <span class="notice-date"><i class="fa-regular fa-calendar"></i> ${escapeHtml(n.ngayDang || "")}</span>
+              ${showReadControls ? `
+                <button
+                  type="button"
+                  class="btn-read-notice ${isRead ? "is-read" : ""}"
+                  data-notice-key="${safeKey}"
+                  onclick="toggleNoticeRead(this.dataset.noticeKey)"
+                  title="${isRead ? "Đánh dấu là chưa đọc" : "Đánh dấu là đã đọc"}"
+                  aria-label="${isRead ? "Đánh dấu chưa đọc" : "Đánh dấu đã đọc"} ${safeTitle}"
+                >
+                  <i class="fa-regular ${isRead ? "fa-envelope-open" : "fa-circle-check"}"></i>
+                  <span>${isRead ? "Đã đọc" : "Đánh dấu đã đọc"}</span>
+                </button>
+              ` : ""}
+              ${canDelete ? `
+                <button type="button" class="btn-delete-notice" data-id="${safeId}" onclick="handleDeleteNotice(this.dataset.id)" title="Xóa thông báo" aria-label="Xóa thông báo ${safeTitle}">
+                  <i class="fa-regular fa-trash-can"></i><span>Xóa</span>
+                </button>
+              ` : ""}
+            </div>
+          </div>
+          <h4>${safeTitle}</h4>
+          <p>${escapeHtml(n.noiDung || "").replace(/\n/g, "<br/>")}</p>
+          <div class="notice-footer">
+            <span><i class="fa-regular fa-user"></i> ${escapeHtml(n.nguoiDang || "Ban Giáo Lý")}</span>
+          </div>
+        </article>
+      `;
+    }).join("");
   }
-
-  listEl.innerHTML = visible.map(n => {
-    const isImportant = String(n.uuTien || "").trim().toLowerCase() === "quantrong";
-    const targetLabel = formatNoticeTarget(n.doiTuong);
-    const safeId = escapeHtml(n.id || "");
-    const safeTitle = escapeHtml(n.tieuDe || "Thông báo");
-
-    return `
-      <article class="notice-item ${isImportant ? "important" : ""}">
-        <div class="notice-item-head">
-          <div class="notice-tags">
-            <span class="notice-badge ${isImportant ? "urgent" : "normal"}">
-              <i class="fa-solid ${isImportant ? "fa-circle-exclamation" : "fa-bullhorn"}"></i>
-              ${isImportant ? "Quan trọng" : "Thông báo"}
-            </span>
-            <span class="notice-target">${escapeHtml(targetLabel)}</span>
-          </div>
-          <div class="notice-head-right">
-            <span class="notice-date"><i class="fa-regular fa-calendar"></i> ${escapeHtml(n.ngayDang || "")}</span>
-            ${canDelete ? `
-              <button type="button" class="btn-delete-notice" data-id="${safeId}" onclick="handleDeleteNotice(this.dataset.id)" title="Xóa thông báo" aria-label="Xóa thông báo ${safeTitle}">
-                <i class="fa-regular fa-trash-can"></i><span>Xóa</span>
-              </button>
-            ` : ""}
-          </div>
-        </div>
-        <h4>${safeTitle}</h4>
-        <p>${escapeHtml(n.noiDung || "").replace(/\n/g, "<br/>")}</p>
-        <div class="notice-footer">
-          <span><i class="fa-regular fa-user"></i> ${escapeHtml(n.nguoiDang || "Ban Giáo Lý")}</span>
-        </div>
-      </article>
-    `;
-  }).join("");
 }
 
 function formatNoticeTarget(rawTarget) {
   const t = String(rawTarget || "ALL").trim().toUpperCase();
   if (!t || t === "ALL" || t === "TAT CA") return "Tất cả";
   if (t === "PHUHUYNH" || t === "PHỤ HUYNH") return "Phụ huynh";
-  if (t === "NHANSU") return "Giáo Lý Viên";
+  if (t === "NHANSU") return "Giáo Lý Viên / Điểm Danh";
   if (t === "KHAI TAM") return "Khai Tâm";
   if (t.startsWith("LOP ")) return "Lớp " + t.slice(4);
   return rawTarget;

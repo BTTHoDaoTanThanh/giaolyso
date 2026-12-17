@@ -1234,7 +1234,7 @@ async function handleCreateNotice(e) {
         noticesData = data.notices;
         renderNoticesList();
       }
-      notify("✅ Đã đăng thông báo mới!");
+      notify("Đã đăng thông báo mới!");
       burstConfetti(btn);
       await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {

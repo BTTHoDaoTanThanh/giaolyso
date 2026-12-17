@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#1f7ae0" />
+  <title>Họ Đạo Tân Thành - Cổng Giáo Lý</title>
+
+  <!-- Đổi "logo.png" thành đúng tên file logo trong thư mục -->
+  <link rel="icon" href="logo.png" />
+  <link rel="apple-touch-icon" href="logo.png" />
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+</head>
+<body>
+
+    <!-- ================= MÀN HÌNH BẢO TRÌ HỆ THỐNG ================= -->
+  <div id="maintenance-overlay" class="maintenance-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="maint-title">
+    <div class="maintenance-card anim-pop">
+      <div class="maintenance-icon-wrap">
+        <i class="fa-solid fa-screwdriver-wrench"></i>
+      </div>
+      <span class="maintenance-badge"><i class="fa-solid fa-circle dot-pulse"></i> Đang bảo trì hệ thống</span>
+      <h2 id="maint-title">Hệ thống đang bảo trì</h2>
+      <p id="maint-message-text">Cổng Giáo Lý Họ Đạo Tân Thành đang được nâng cấp và bảo trì để hoạt động ổn định hơn. Vui lòng quay lại sau ít phút.</p>
+      <div class="maintenance-actions">
+        <button type="button" id="btn-maint-retry" class="btn-grad" onclick="retryMaintenanceCheck()">
+          <i class="fa-solid fa-rotate-right"></i> Kiểm tra lại ngay
+        </button>
+        <button type="button" id="btn-maint-disable-quick" class="btn-ghost hidden" onclick="disableMaintenanceFromOverlay()">
+          <i class="fa-solid fa-power-off"></i> Tắt chế độ bảo trì (Admin)
+        </button>
+      </div>
+      <div id="maint-status-note" class="maintenance-note">Mọi dữ liệu của bạn vẫn được an toàn.</div>
+    </div>
+  </div>
+
+  <!-- ================= MÀN HÌNH ĐĂNG NHẬP ================= -->
+  <section id="login-screen" class="login-screen">
+    <div class="login-pane">
+      <div class="login-box anim-pop">
+        <img
+          src="https://drive.google.com/thumbnail?id=1sxtJfpXH0Pm5CKM3PvrkU5DMBjh7dL27&sz=w1000"
+          alt="Logo Họ Đạo Tân Thành"
+          class="login-logo"
+          onerror="this.style.display='none'"
+        />
+        <p class="login-sub">Chào mừng trở lại</p>
+        <h1 class="login-heading">Đăng nhập</h1>
+
+        <!-- BƯỚC 1: TÀI KHOẢN & MẬT KHẨU -->
+        <form id="login-form">
+          <div class="field">
+            <label for="username">Tên đăng nhập</label>
+            <div class="field-input">
+              <i class="fa-regular fa-user"></i>
+              <input type="text" id="username" placeholder="Nhập tên đăng nhập" autocomplete="username" required />
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="password">Mật khẩu</label>
+            <div class="field-input has-toggle">
+              <i class="fa-solid fa-lock"></i>
+              <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required />
+              <button type="button" id="btn-toggle-password" class="eye-btn" aria-label="Hiện hoặc ẩn mật khẩu" title="Hiện/ẩn mật khẩu">
+                <i class="fa-regular fa-eye" id="eye-icon"></i>
+              </button>
+            </div>
+          </div>
+
+          <label class="remember-check">
+            <input type="checkbox" id="remember-me" />
+            <span>Ghi nhớ tài khoản</span>
+          </label>
+
+          <div id="login-error" class="login-error" role="alert"></div>
+
+          <button type="submit" id="btn-login" class="btn-grad">
+            <span>Đăng nhập</span>
+            <i class="fa-solid fa-arrow-right"></i>
+          </button>
+        </form>
+
+        <!-- BƯỚC 2: XÁC THỰC OTP (CHO ADMIN, GIAOLYVIEN, DIEMDANH) -->
+        <form id="otp-form" class="hidden otp-card-wrap">
+          <div class="otp-badge">
+            <i class="fa-solid fa-user-shield"></i>
+            <span>Tài khoản: <strong id="otp-user-display">Giáo Lý Viên</strong></span>
+          </div>
+
+          <p id="otp-hint" class="otp-hint">
+            Mã OTP 6 số đã được gửi tới email của bạn.
+          </p>
+
+          <div class="field">
+            <label for="otp-code">Mã xác thực OTP</label>
+            <div class="field-input otp-input-box">
+              <i class="fa-solid fa-shield-halved"></i>
+              <input
+                type="text"
+                id="otp-code"
+                inputmode="numeric"
+                maxlength="6"
+                placeholder="• • • • • •"
+                autocomplete="one-time-code"
+                required
+              />
+            </div>
+          </div>
+
+          <div id="otp-error" class="login-error" role="alert"></div>
+
+          <button type="submit" id="btn-verify-otp" class="btn-grad">
+            <span>Xác nhận OTP</span>
+            <i class="fa-solid fa-check"></i>
+          </button>
+
+          <div class="otp-actions">
+            <button type="button" id="btn-resend-otp" class="btn-link-muted">Gửi lại mã OTP</button>
+            <button type="button" id="btn-back-login" class="btn-link-muted">Quay lại đăng nhập</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= GIAO DIỆN CHÍNH ================= -->
+  <div id="dashboard-screen" class="dashboard-layout hidden">
+    <aside class="sidebar">
+      <div class="brand-card">
+        <img
+          src="https://drive.google.com/thumbnail?id=1sxtJfpXH0Pm5CKM3PvrkU5DMBjh7dL27&sz=w1000"
+          alt="Logo Họ Đạo Tân Thành"
+          class="sidebar-logo"
+          onerror="this.style.display='none'"
+        />
+        <div class="brand-info">
+          <strong>Họ Đạo Tân Thành</strong>
+          <span>Cổng giáo lý</span>
+        </div>
+      </div>
+
+      <nav class="nav-list">
+        <button type="button" class="nav-btn staff-only active" data-tab="overview">
+          <i class="fa-solid fa-house"></i>
+          <span class="lbl-full">Tổng quan</span><span class="lbl-short">Tổng quan</span>
+        </button>
+        <button type="button" class="nav-btn staff-only" data-tab="attendance">
+          <i class="fa-solid fa-clipboard-check"></i>
+          <span class="lbl-full">Điểm danh trên web</span><span class="lbl-short">Điểm danh</span>
+        </button>
+        <button type="button" class="nav-btn staff-only" data-tab="scores">
+          <i class="fa-solid fa-star"></i>
+          <span class="lbl-full">Điểm số (30 bài &amp; 3 KT)</span><span class="lbl-short">Điểm số</span>
+        </button>
+        <button type="button" class="nav-btn staff-only" data-tab="students">
+          <i class="fa-solid fa-users"></i>
+          <span class="lbl-full">Danh sách thiếu nhi</span><span class="lbl-short">Thiếu nhi</span>
+        </button>
+        <button type="button" class="nav-btn parent-only hidden" data-tab="parent-children">
+          <i class="fa-solid fa-child-reaching"></i>
+          <span class="lbl-full">Danh sách thiếu nhi</span><span class="lbl-short">Thiếu nhi</span>
+        </button>
+        <button type="button" class="nav-btn" data-tab="notices">
+          <i class="fa-solid fa-bullhorn"></i>
+          <span class="lbl-full">Thông báo <b id="nav-notice-badge" class="nav-badge hidden">0</b></span>
+          <span class="lbl-short">Thông báo</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="workspace">
+      <header class="topbar anim-fade">
+        <div>
+          <span class="live-badge"><i class="fa-solid fa-circle dot-pulse"></i> Trực tuyến</span>
+          <h1 id="page-title">Bảng điều khiển giáo lý</h1>
+          <p>Họ Đạo Tân Thành, Giáo Phận Cần Thơ</p>
+        </div>
+
+        <div class="profile-pill">
+          <button type="button" id="avatar-btn" class="profile-avatar" aria-label="Ảnh đại diện">
+            <i class="fa-regular fa-user" id="avatar-icon"></i>
+            <img id="avatar-img" class="hidden" alt="Ảnh đại diện" />
+            <span id="avatar-badge" class="avatar-badge hidden"><i class="fa-solid fa-camera"></i></span>
+          </button>
+          <div class="profile-meta">
+            <strong id="display-name">Quản trị viên</strong>
+            <span id="display-role">Admin</span>
+          </div>
+          <button type="button" id="btn-logout" class="logout-btn" title="Đăng xuất" aria-label="Đăng xuất">
+            <i class="fa-solid fa-right-from-bracket"></i>
+          </button>
+        </div>
+      </header>
+
+      <!-- TAB 1: TỔNG QUAN -->
+      <section id="tab-overview" class="tab-panel staff-only anim-tab">
+        <div class="kpi-grid">
+          <div class="kpi-card feature">
+            <div class="kpi-head">
+              <span class="kpi-icon sky"><i class="fa-solid fa-children"></i></span>
+            </div>
+            <div class="kpi-label">Thiếu nhi</div>
+            <div class="kpi-num" id="stat-students">0</div>
+            <div class="kpi-desc">Thiếu nhi đã phân lớp</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-head">
+              <span class="kpi-icon teal"><i class="fa-solid fa-chalkboard-user"></i></span>
+            </div>
+            <div class="kpi-label">Lớp học</div>
+            <div class="kpi-num" id="stat-classes">0</div>
+            <div class="kpi-desc">Từ Khai Tâm đến Lớp 9</div>
+          </div>
+
+          <div class="kpi-card">
+            <div class="kpi-head">
+              <span class="kpi-icon violet"><i class="fa-solid fa-church"></i></span>
+            </div>
+            <div class="kpi-label">Họ đạo</div>
+            <div class="kpi-num kpi-text">Họ Đạo Tân Thành</div>
+            <div class="kpi-desc">Giáo Phận Cần Thơ</div>
+          </div>
+        </div>
+
+        <div class="panel-card today-box">
+          <div class="today-left">
+            <div class="today-icon"><i class="fa-solid fa-calendar-check"></i></div>
+            <div>
+              <h3>Điểm danh hôm nay (<span id="today-label">--/--/----</span>)</h3>
+              <p>Tình hình tham dự của các em thiếu nhi</p>
+              <button type="button" class="btn-soft" onclick="switchTab('attendance')">
+                <i class="fa-solid fa-pen-to-square"></i> Điểm danh ngay trên web
+              </button>
+            </div>
+          </div>
+
+          <div class="ring-wrap" title="Tỉ lệ đã điểm danh hôm nay">
+            <svg viewBox="0 0 120 120" aria-hidden="true">
+              <defs>
+                <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
+                  <stop offset="0" stop-color="#d9a441" />
+                  <stop offset="1" stop-color="#3a52c4" />
+                </linearGradient>
+              </defs>
+              <circle class="ring-track" cx="60" cy="60" r="52" />
+              <circle class="ring-fg" id="ring-fg" cx="60" cy="60" r="52" />
+            </svg>
+            <div class="ring-center">
+              <strong id="ring-pct">0%</strong>
+              <span>đã điểm danh</span>
+            </div>
+          </div>
+
+          <div class="today-stats">
+            <div class="mini-stat ok">
+              <span>Có mặt</span>
+              <strong id="stat-comat">0</strong>
+            </div>
+            <div class="mini-stat bad">
+              <span>Vắng mặt</span>
+              <strong id="stat-vangmat">0</strong>
+            </div>
+            <div class="mini-stat neutral">
+              <span>Tổng</span>
+              <strong id="stat-tong">0/0</strong>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 2: ĐIỂM DANH TRÊN WEB -->
+      <section id="tab-attendance" class="tab-panel staff-only hidden anim-tab">
+        <div class="panel-card">
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <div>
+                <label for="att-date">Chọn ngày</label>
+                <input type="date" id="att-date" class="control" />
+              </div>
+              <div>
+                <label for="att-class-select">Chọn lớp</label>
+                <select id="att-class-select" class="control">
+                  <option value="KHAI TAM">Khai Tâm</option>
+                  <option value="LOP 1">Lớp 1</option>
+                  <option value="LOP 2">Lớp 2</option>
+                  <option value="LOP 3">Lớp 3</option>
+                  <option value="LOP 4">Lớp 4</option>
+                  <option value="LOP 5">Lớp 5</option>
+                  <option value="LOP 6">Lớp 6</option>
+                  <option value="LOP 7">Lớp 7</option>
+                  <option value="LOP 8">Lớp 8</option>
+                  <option value="LOP 9">Lớp 9</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="toolbar-btns">
+              <button type="button" id="btn-toggle-qr" class="btn-outline" onclick="toggleQrScanner()">
+                <i class="fa-solid fa-qrcode"></i> Quét mã QR
+              </button>
+              <button type="button" class="btn-outline" onclick="markAllPresent()">
+                <i class="fa-solid fa-check-double"></i> Tất cả có mặt
+              </button>
+              <button type="button" id="btn-save-att" class="btn-grad" onclick="saveAttendance()">
+                <i class="fa-solid fa-floppy-disk"></i> Lưu điểm danh
+              </button>
+            </div>
+          </div>
+
+          <!-- KHUNG QUÉT MÃ QR -->
+          <div id="qr-scanner-box" class="qr-scanner-box hidden">
+            <div class="qr-scanner-head">
+              <div>
+                <strong><i class="fa-solid fa-camera"></i> Quét mã QR điểm danh</strong>
+                <p id="qr-scan-status">Đưa mã QR của học sinh vào khung camera để điểm danh.</p>
+              </div>
+              <button type="button" class="btn-outline" onclick="stopQrScanner()">Tắt camera</button>
+            </div>
+            <div id="qr-reader" class="qr-reader"></div>
+          </div>
+
+          <!-- TÓM TẮT ĐIỂM DANH CỦA LỚP -->
+          <div class="att-summary">
+            <div class="att-chips">
+              <span class="chip ok"><i class="fa-solid fa-circle-check"></i> Có mặt <b id="att-n-ok">0</b></span>
+              <span class="chip bad"><i class="fa-solid fa-circle-xmark"></i> Vắng <b id="att-n-bad">0</b></span>
+              <span class="chip none"><i class="fa-regular fa-clock"></i> Chưa điểm danh <b id="att-n-pend">0</b></span>
+            </div>
+            <div class="att-bar">
+              <span id="att-seg-ok" class="seg ok"></span>
+              <span id="att-seg-bad" class="seg bad"></span>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã</th>
+                  <th>Tên thánh &amp; họ tên</th>
+                  <th>Trạng thái</th>
+                  <th>Giờ điểm danh</th>
+                  <th>Ghi chú</th>
+                </tr>
+              </thead>
+              <tbody id="attendance-table-body">
+                <tr><td colspan="5" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 3: ĐIỂM SỐ (30 BÀI + 3 KIỂM TRA) -->
+      <section id="tab-scores" class="tab-panel staff-only hidden anim-tab">
+        <div class="panel-card">
+          <div class="toolbar">
+            <div class="toolbar-filters">
+              <div>
+                <label for="score-class-select">Chọn lớp</label>
+                <select id="score-class-select" class="control">
+                  <option value="KHAI TAM">Khai Tâm</option>
+                  <option value="LOP 1">Lớp 1</option>
+                  <option value="LOP 2">Lớp 2</option>
+                  <option value="LOP 3">Lớp 3</option>
+                  <option value="LOP 4">Lớp 4</option>
+                  <option value="LOP 5">Lớp 5</option>
+                  <option value="LOP 6">Lớp 6</option>
+                  <option value="LOP 7">Lớp 7</option>
+                  <option value="LOP 8">Lớp 8</option>
+                  <option value="LOP 9">Lớp 9</option>
+                </select>
+              </div>
+              <div>
+                <label for="score-view-mode">Chế độ xem</label>
+                <select id="score-view-mode" class="control">
+                  <option value="tests">3 lần kiểm tra &amp; điểm TB</option>
+                  <option value="lessons">30 bài học (Bài 1 - Bài 30)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="toolbar-btns">
+              <button type="button" id="btn-save-scores" class="btn-grad" onclick="saveScores()">
+                <i class="fa-solid fa-floppy-disk"></i> Lưu bảng điểm
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead id="scores-thead"></thead>
+              <tbody id="scores-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 4: DANH SÁCH THIẾU NHI -->
+      <section id="tab-students" class="tab-panel staff-only hidden anim-tab">
+        <div class="panel-card">
+          <div class="toolbar">
+            <h3>Danh sách thiếu nhi</h3>
+            <div class="toolbar-btns">
+              <select id="filter-student-class" class="control">
+                <option value="ALL">Tất cả các lớp</option>
+                <option value="KHAI TAM">Khai Tâm</option>
+                <option value="LOP 1">Lớp 1</option>
+                <option value="LOP 2">Lớp 2</option>
+                <option value="LOP 3">Lớp 3</option>
+                <option value="LOP 4">Lớp 4</option>
+                <option value="LOP 5">Lớp 5</option>
+                <option value="LOP 6">Lớp 6</option>
+                <option value="LOP 7">Lớp 7</option>
+                <option value="LOP 8">Lớp 8</option>
+                <option value="LOP 9">Lớp 9</option>
+              </select>
+              <button type="button" id="btn-save-evaluations" class="btn-grad" onclick="saveEvaluations()">
+                <i class="fa-solid fa-floppy-disk"></i> Lưu đánh giá
+              </button>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Mã</th>
+                  <th>Lớp</th>
+                  <th>Tên thánh</th>
+                  <th>Họ và tên</th>
+                  <th>Ngày sinh</th>
+                  <th>Phụ huynh</th>
+                  <th>Đánh giá / trạng thái</th>
+                  <th>Mã QR</th>
+                </tr>
+              </thead>
+              <tbody id="all-students-body">
+                <tr><td colspan="8" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 5: DANH SÁCH HỌC SINH CHO PHỤ HUYNH -->
+      <section id="tab-parent-children" class="tab-panel parent-only hidden anim-tab">
+        <div id="parent-children-container" class="parent-list"></div>
+      </section>
+
+      <!-- TAB 6: THÔNG BÁO -->
+      <section id="tab-notices" class="tab-panel hidden anim-tab">
+        <div id="notice-composer" class="panel-card notice-composer hidden">
+          <div class="notice-composer-head">
+            <h3><i class="fa-solid fa-pen-to-square"></i> Đăng thông báo mới</h3>
+            <span>Gửi đến Giáo Lý Viên / Phụ Huynh</span>
+          </div>
+          <form id="notice-form">
+            <div class="notice-form-grid">
+              <div class="field">
+                <label for="notice-title">Tiêu đề thông báo</label>
+                <input type="text" id="notice-title" class="control notice-control" placeholder="VD: Lịch sinh hoạt giáo lý Chúa Nhật..." required />
+              </div>
+              <div class="field">
+                <label for="notice-target">Đối tượng nhận</label>
+                <select id="notice-target" class="control">
+                  <option value="ALL">Tất cả mọi người</option>
+                  <option value="PHUHUYNH">Phụ huynh</option>
+                  <option value="NHANSU">Giáo lý viên</option>
+                  <option value="KHAI TAM">Khai Tâm</option>
+                  <option value="LOP 1">Lớp 1</option>
+                  <option value="LOP 2">Lớp 2</option>
+                  <option value="LOP 3">Lớp 3</option>
+                  <option value="LOP 4">Lớp 4</option>
+                  <option value="LOP 5">Lớp 5</option>
+                  <option value="LOP 6">Lớp 6</option>
+                  <option value="LOP 7">Lớp 7</option>
+                  <option value="LOP 8">Lớp 8</option>
+                  <option value="LOP 9">Lớp 9</option>
+                </select>
+              </div>
+              <div class="field">
+                <label for="notice-priority">Mức độ</label>
+                <select id="notice-priority" class="control">
+                  <option value="Thuong">Bình thường</option>
+                  <option value="QuanTrong">Quan trọng</option>
+                </select>
+              </div>
+            </div>
+            <div class="field">
+              <label for="notice-content">Nội dung thông báo</label>
+              <textarea id="notice-content" class="control notice-textarea" rows="3" placeholder="Nhập nội dung chi tiết..." required></textarea>
+            </div>
+            <div class="notice-form-actions">
+              <button type="submit" id="btn-post-notice" class="btn-grad">
+                <i class="fa-solid fa-paper-plane"></i> Đăng thông báo
+              </button>
+            </div>
+          </form>
+        </div>
+
+      <!-- BẢNG ĐIỀU KHIỂN BẢO TRÌ (CHỈ DÀNH CHO ADMIN) -->
+      <div id="maintenance-admin-box" class="panel-card maintenance-admin-box hidden">
+        <div class="notice-composer-head">
+          <div>
+            <h3><i class="fa-solid fa-screwdriver-wrench"></i> Chế độ bảo trì website</h3>
+            <span>Bật lớp giao diện bảo trì cho người dùng &amp; kèm nội dung thông báo</span>
+          </div>
+          <span id="maint-admin-badge" class="maint-state-pill is-off">
+            <i class="fa-solid fa-circle-check"></i> Đang hoạt động bình thường
+          </span>
+        </div>
+        <div class="field">
+          <label for="maintenance-custom-message">Nội dung thông báo bảo trì hiển thị cho người dùng</label>
+          <textarea id="maintenance-custom-message" class="control notice-textarea" rows="2" placeholder="VD: Hệ thống đang cập nhật bảng điểm cuối kỳ, dự kiến mở lại lúc 20:00 hôm nay..."></textarea>
+        </div>
+        <div class="maintenance-admin-footer">
+          <span id="maint-last-updated-text" class="maint-meta-hint">Chưa có thay đổi trạng thái bảo trì</span>
+          <div class="toolbar-btns">
+            <button type="button" id="btn-update-maint-msg" class="btn-outline" onclick="saveMaintenanceMessageOnly()">
+              <i class="fa-solid fa-floppy-disk"></i> Lưu nội dung
+            </button>
+            <button type="button" id="btn-toggle-maintenance" class="btn-grad maint-toggle-btn" onclick="toggleMaintenanceMode()">
+              <i class="fa-solid fa-triangle-exclamation"></i> <span>Bật chế độ bảo trì</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+        <div class="panel-card">
+          <div class="toolbar">
+            <h3>Bảng thông báo</h3>
+            <div class="toolbar-btns refresh-group">
+              <span id="notice-refresh-indicator" class="refresh-status-badge hidden" aria-live="polite">
+                <i class="fa-solid fa-check-circle"></i> <span id="notice-refresh-text">Đã làm mới</span>
+              </span>
+              <button type="button" id="btn-refresh-notices" class="btn-outline" onclick="handleRefreshNotices()">
+                <i id="icon-refresh-notices" class="fa-solid fa-rotate-right"></i> <span id="label-refresh-notices">Làm mới</span>
+              </button>
+            </div>
+          </div>
+          <div id="notices-list" class="notices-list">
+            <div class="empty-cell">Chưa có thông báo nào.</div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- MODAL XEM & TẢI MÃ QR HỌC SINH -->
+  <div id="qr-modal" class="qr-modal hidden" onclick="closeQrModal(event)">
+    <div class="qr-modal-card anim-pop" onclick="event.stopPropagation()">
+      <button type="button" class="qr-close-btn" onclick="closeQrModal()" aria-label="Đóng">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <span class="kpi-tag teal" id="qr-modal-class">LOP 1</span>
+      <h3 id="qr-modal-name">Tên Thánh - Họ Tên</h3>
+      <p id="qr-modal-id">Mã: L101</p>
+      <div id="qr-canvas-box" class="qr-canvas-box"></div>
+      <div class="qr-modal-actions">
+        <button type="button" class="btn-grad" onclick="downloadCurrentQr()">
+          <i class="fa-solid fa-download"></i> Tải ảnh QR
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL CHI TIẾT THIẾU NHI (CHO ADMIN & GIÁO LÝ VIÊN) -->
+  <div id="student-detail-modal" class="detail-modal hidden" onclick="closeStudentDetailModal(event)">
+    <div class="detail-modal-card anim-pop" onclick="event.stopPropagation()">
+      <button type="button" class="qr-close-btn" onclick="closeStudentDetailModal()" aria-label="Đóng">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <div id="student-detail-body"></div>
+    </div>
+  </div>
+
+  <!-- HỘP ĐỔI ẢNH ĐẠI DIỆN -->
+  <div id="avatar-modal" class="avatar-modal hidden" onclick="closeAvatarModal(event)">
+    <div class="avatar-modal-card anim-pop" onclick="event.stopPropagation()">
+      <button type="button" class="qr-close-btn" onclick="closeAvatarModal()" aria-label="Đóng">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+      <h3>Ảnh đại diện</h3>
+      <p>Chọn một tấm ảnh rõ mặt để mọi người dễ nhận ra bạn.</p>
+      <div class="avatar-preview">
+        <i class="fa-regular fa-user"></i>
+        <img id="avatar-preview-img" class="hidden" alt="" />
+      </div>
+      <div class="avatar-actions">
+        <button type="button" class="btn-grad" onclick="pickAvatarFile()">
+          <i class="fa-solid fa-image"></i> Chọn ảnh mới
+        </button>
+        <button type="button" id="btn-remove-avatar" class="btn-ghost hidden" onclick="removeAvatar()">
+          <i class="fa-regular fa-trash-can"></i> Gỡ ảnh
+        </button>
+      </div>
+      <div class="avatar-note">Ảnh được tự thu nhỏ và lưu trên trình duyệt này.</div>
+    </div>
+  </div>
+  <input type="file" id="avatar-input" accept="image/*" hidden />
+
+  <!-- THÔNG BÁO NỔI -->
+  <div id="toast-root" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

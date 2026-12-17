@@ -1,5 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzTJFc2R8tiuIxvsbJ5aim0OXWRsrAieLTAE42JVyELE0UW1d36VsK5JaEQJNyPEDNeyQ/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz1q3c4RahNCGRyqGI5Jr81V5kod__EfwhZGngXlLx6a2VJPolEN2h5mb2Y104rfum6ZQ/exec";
 
 let currentUser = null;
 let pendingOtpToken = "";
@@ -440,7 +440,7 @@ function resetLoginForms() {
   const otpInput = document.getElementById("otp-code");
   const otpErr = document.getElementById("otp-error");
   const loginErr = document.getElementById("login-error");
-  if (userDisp) userDisp.textContent = "Giáo Lý Viên / Điểm Danh";
+  if (userDisp) userDisp.textContent = "Giáo Lý Viên";
   if (otpInput) otpInput.value = "";
   if (otpErr) otpErr.textContent = "";
   if (loginErr) loginErr.textContent = "";
@@ -470,7 +470,7 @@ function showOtpStep(data, fallbackUsername = "") {
     payload.user?.username ||
     pendingLoginCreds?.username ||
     fallbackUsername ||
-    "Giáo Lý Viên / Điểm Danh";
+    "Giáo Lý Viên";
 
   const maskedEmail =
     payload.maskedEmail ||
@@ -1024,7 +1024,7 @@ function formatNoticeTarget(rawTarget) {
   const t = String(rawTarget || "ALL").trim().toUpperCase();
   if (!t || t === "ALL" || t === "TAT CA") return "Tất cả";
   if (t === "PHUHUYNH" || t === "PHỤ HUYNH") return "Phụ huynh";
-  if (t === "NHANSU") return "Giáo Lý Viên / Điểm Danh";
+  if (t === "NHANSU") return "Giáo Lý Viên";
   if (t === "KHAI TAM") return "Khai Tâm";
   if (t.startsWith("LOP ")) return "Lớp " + t.slice(4);
   return rawTarget;

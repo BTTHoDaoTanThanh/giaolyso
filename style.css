@@ -1285,6 +1285,59 @@ tr.flash td { animation: rowFlash 1.8s ease both; }
 .confetti { position: fixed; z-index: 3000; width: 8px; height: 13px; border-radius: 2px; pointer-events: none; animation: confetti 1.25s cubic-bezier(0.2, 0.7, 0.3, 1) forwards; }
 
 
+/* ================= NÚT ĐÃ ĐỌC CHO MỌI NGƯỜI DÙNG (TRỪ ADMIN) ================= */
+.notice-item.is-read {
+  opacity: 0.84;
+  background: #f8fafc;
+  border-color: #dbe4f0;
+}
+
+.notice-item.important.is-read {
+  background: #fffcf5;
+}
+
+.notice-read-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.btn-read-notice {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--sky-line);
+  background: var(--sky-soft);
+  color: var(--sky-deep);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.16s var(--ease), background 0.16s var(--ease), border-color 0.16s var(--ease);
+}
+
+.btn-read-notice:hover {
+  transform: translateY(-1px);
+  background: #e3f0ff;
+}
+
+.btn-read-notice.is-read {
+  background: var(--ok-soft);
+  border-color: #a7e5cf;
+  color: var(--ok);
+}
+
+.btn-read-notice.is-read:hover {
+  background: #d8f6eb;
+}
+
 /* ================= CHẾ ĐỘ BẢO TRÌ & TRẠNG THÁI LÀM MỚI ================= */
 .refresh-group {
   display: inline-flex;

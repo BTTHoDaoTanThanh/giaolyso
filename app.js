@@ -18,10 +18,6 @@ let lastScanTime = 0;
 let currentQrStudent = null;
 let audioCtx = null;
 
-let noticePopupTimer = null;
-let noticePopupHideTimer = null;
-let noticePopupShownForSession = false;
-
 async function postApi(payload) {
   const res = await fetch(SCRIPT_URL, {
     method: "POST",
@@ -60,7 +56,7 @@ function showToast(message, type = "info") {
   };
   const toast = document.createElement("div");
   toast.className = `toast ${type}`;
-  toast.innerHTML = `<i class="fa-solid ${iconMap[type] || iconMap.info}"></i><span>${escapeHtml(message)}</span>`;
+  toast.innerHTML = `<i class="fa-solid ${iconMap[type] || iconMap.info}"></i><span>${message}</span>`;
   root.appendChild(toast);
 
   setTimeout(() => {
@@ -73,67 +69,6 @@ function notify(msg) {
   const text = String(msg || "");
   const isErr = text.includes("⛔") || text.toLowerCase().includes("lỗi") || text.toLowerCase().includes("thất bại");
   showToast(text, isErr ? "error" : "success");
-}
-
-function clearNoticePopup(immediate = false) {
-  if (noticePopupTimer) {
-    clearTimeout(noticePopupTimer);
-    noticePopupTimer = null;
-  }
-  if (noticePopupHideTimer) {
-    clearTimeout(noticePopupHideTimer);
-    noticePopupHideTimer = null;
-  }
-  const popup = document.getElementById("notice-alert-popup");
-  if (!popup) return;
-  if (immediate) {
-    popup.classList.remove("is-open", "is-leaving");
-    popup.classList.add("hidden");
-    return;
-  }
-  if (!popup.classList.contains("hidden") && !popup.classList.contains("is-leaving")) {
-    popup.classList.add("is-leaving");
-    popup.classList.remove("is-open");
-    noticePopupHideTimer = setTimeout(() => {
-      popup.classList.add("hidden");
-      popup.classList.remove("is-leaving");
-      noticePopupHideTimer = null;
-    }, 320);
-  }
-}
-
-function openNoticesFromPopup() {
-  clearNoticePopup(true);
-  switchTab("notices");
-}
-
-function maybeShowLoginNoticePopup(unreadNotices) {
-  if (noticePopupShownForSession) return;
-  if (!currentUser || !currentUser.hoTen) return;
-  if (isAdminUser()) return;
-  if (!Array.isArray(unreadNotices) || unreadNotices.length === 0) return;
-
-  const popup = document.getElementById("notice-alert-popup");
-  const titleEl = document.getElementById("notice-popup-title");
-  const descEl = document.getElementById("notice-popup-desc");
-
-  if (!popup || !titleEl || !descEl) return;
-
-  noticePopupShownForSession = true;
-  clearNoticePopup(true);
-
-  const count = unreadNotices.length;
-  titleEl.textContent = count > 1 ? `Có ${count} thông báo mới` : "Có thông báo mới";
-  descEl.textContent = "Bấm vào đây để xem thông báo";
-
-  popup.style.setProperty("--popup-duration", `${NOTICE_POPUP_DURATION_MS}ms`);
-  popup.classList.remove("hidden", "is-leaving");
-  void popup.offsetWidth;
-  popup.classList.add("is-open");
-
-  noticePopupTimer = setTimeout(() => {
-    clearNoticePopup(false);
-  }, NOTICE_POPUP_DURATION_MS);
 }
 
 function avatarStorageKey() {
@@ -193,7 +128,7 @@ function updateAttSummary(rows) {
 }
 
 function popStatus(key) {
-  const row = document.querySelector(`tr[data-key="${CSS.escape(String(key))}"]`);
+  const row = document.querySelector(`tr[data-key="${key}"]`);
   row?.querySelectorAll(".st-btn").forEach(btn => {
     btn.classList.remove("pop");
     void btn.offsetWidth;
@@ -202,7 +137,7 @@ function popStatus(key) {
 }
 
 function flashRow(key, scrollIntoView = false) {
-  const row = document.querySelector(`tr[data-key="${CSS.escape(String(key))}"]`);
+  const row = document.querySelector(`tr[data-key="${key}"]`);
   if (!row) return;
   row.classList.remove("flash");
   void row.offsetWidth;
@@ -424,55 +359,6 @@ function canDeleteNotice() {
   return isAdminUser();
 }
 
-const NOTICE_POPUP_DURATION_MS = 4500;
-
-function readNoticesStorageKey() {
-  const userKey = String(currentUser?.username || currentUser?.hoTen || "guest").trim().toLowerCase();
-  return `tanthanh_read_notices_${userKey}`;
-}
-
-function getNoticeItemKey(notice, index = 0) {
-  if (notice && notice.id !== undefined && notice.id !== null && String(notice.id).trim() !== "") {
-    return `id:${String(notice.id).trim()}`;
-  }
-  return `fallback:${String(notice?.tieuDe || "")}|${String(notice?.ngayDang || "")}|${index}`;
-}
-
-function getReadNoticeKeys() {
-  try {
-    const raw = localStorage.getItem(readNoticesStorageKey());
-    const parsed = raw ? JSON.parse(raw) : [];
-    return new Set(Array.isArray(parsed) ? parsed.map(String) : []);
-  } catch (_) {
-    return new Set();
-  }
-}
-
-function saveReadNoticeKeys(keySet) {
-  try {
-    localStorage.setItem(readNoticesStorageKey(), JSON.stringify(Array.from(keySet)));
-  } catch (_) {}
-}
-
-function isNoticeRead(notice, index = 0, readSet = null) {
-  const set = readSet || getReadNoticeKeys();
-  return set.has(getNoticeItemKey(notice, index));
-}
-
-function toggleNoticeRead(noticeKey) {
-  if (!noticeKey) return;
-  const set = getReadNoticeKeys();
-  const nextRead = !set.has(noticeKey);
-  if (nextRead) {
-    set.add(noticeKey);
-  } else {
-    set.delete(noticeKey);
-  }
-  saveReadNoticeKeys(set);
-  renderNoticesList();
-  showToast(nextRead ? "Đã đánh dấu thông báo là đã đọc" : "Đã đánh dấu thông báo là chưa đọc", "info");
-}
-
 function canInspectStudentDetail() {
   const role = getRoleNormalized();
   return role === "admin" || role === "giaolyvien";
@@ -565,8 +451,7 @@ function escapeHtml(str) {
     .replace(/&/g, "&amp;")
     .replace(/</g, "&lt;")
     .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    .replace(/"/g, "&quot;");
 }
 
 function showOtpStep(data, fallbackUsername = "") {
@@ -621,14 +506,11 @@ function showOtpStep(data, fallbackUsername = "") {
 function completeAuthenticatedLogin(user, remember = false) {
   if (!user || !user.hoTen || !user.vaiTro) return;
   currentUser = user;
-  noticePopupShownForSession = false;
   try {
     if (remember) {
       localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
-      sessionStorage.removeItem("tanthanh_user");
     } else {
       sessionStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
-      localStorage.removeItem("tanthanh_user");
     }
   } catch (_) {}
   resetLoginForms();
@@ -636,17 +518,13 @@ function completeAuthenticatedLogin(user, remember = false) {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  loadSavedMaintenanceState();
+  applyMaintenanceState();
   const today = getTodayStr();
   const attDateInput = document.getElementById("att-date");
   const todayLabel = document.getElementById("today-label");
   if (attDateInput) attDateInput.value = today;
   if (todayLabel) todayLabel.textContent = today.split("-").reverse().join("/");
-
-  document.getElementById("notice-popup-go")?.addEventListener("click", openNoticesFromPopup);
-  document.getElementById("notice-popup-close")?.addEventListener("click", (e) => {
-    e.stopPropagation();
-    clearNoticePopup(false);
-  });
 
   document.getElementById("btn-toggle-password")?.addEventListener("click", () => {
     const pwInput = document.getElementById("password");
@@ -712,10 +590,6 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-logout")?.addEventListener("click", () => {
     stopQrScanner();
     closeStudentDetailModal();
-    closeQrModal();
-    closeAvatarModal();
-    clearNoticePopup(true);
-    noticePopupShownForSession = false;
     document.getElementById("notice-composer")?.classList.add("hidden");
     try {
       localStorage.removeItem("tanthanh_user");
@@ -737,7 +611,7 @@ document.addEventListener("DOMContentLoaded", () => {
 
   let saved = "";
   try {
-    saved = sessionStorage.getItem("tanthanh_user") || localStorage.getItem("tanthanh_user") || "";
+    saved = localStorage.getItem("tanthanh_user") || sessionStorage.getItem("tanthanh_user") || "";
   } catch (_) {}
   if (saved) {
     try {
@@ -886,6 +760,7 @@ function openDashboard() {
     if (el.classList.contains("nav-btn")) el.classList.toggle("hidden", !isParent);
   });
 
+  applyMaintenanceState();
   const composer = document.getElementById("notice-composer");
   if (composer) {
     composer.classList.toggle("hidden", !canPostNotice());
@@ -937,9 +812,6 @@ function openDashboard() {
 function switchTab(tabName) {
   if (tabName !== "attendance") {
     stopQrScanner();
-  }
-  if (tabName === "notices") {
-    clearNoticePopup(true);
   }
   if (isParentUser() && tabName !== "notices") {
     tabName = "parent-children";
@@ -1005,6 +877,9 @@ async function loadDataByDate(dateStr) {
 
     let studentsList = Array.isArray(data.students) ? data.students : [];
     noticesData = Array.isArray(data.notices) ? data.notices : [];
+    if (data.maintenance && typeof data.maintenance === "object") {
+      applyMaintenanceState(data.maintenance);
+    }
 
     if (isParent) {
       const allowedIds = String(currentUser.lopPhuTrach || "")
@@ -1097,23 +972,11 @@ function renderNoticesList() {
   const badgeEl = document.getElementById("nav-notice-badge");
   const visible = getVisibleNotices();
   const canDelete = canDeleteNotice();
-  const readSet = getReadNoticeKeys();
-
-  const unreadList = canDelete
-    ? visible
-    : visible.filter((n, idx) => !isNoticeRead(n, idx, readSet));
 
   if (badgeEl) {
-    if (canDelete) {
-      badgeEl.textContent = "0";
-      badgeEl.classList.add("hidden");
-    } else {
-      badgeEl.textContent = String(unreadList.length);
-      badgeEl.classList.toggle("hidden", unreadList.length === 0);
-    }
+    badgeEl.textContent = String(visible.length);
+    badgeEl.classList.toggle("hidden", visible.length === 0);
   }
-
-  maybeShowLoginNoticePopup(unreadList);
 
   if (!listEl) return;
 
@@ -1122,17 +985,14 @@ function renderNoticesList() {
     return;
   }
 
-  listEl.innerHTML = visible.map((n, idx) => {
+  listEl.innerHTML = visible.map(n => {
     const isImportant = String(n.uuTien || "").trim().toLowerCase() === "quantrong";
-    const isRead = !canDelete && isNoticeRead(n, idx, readSet);
-    const noticeKey = getNoticeItemKey(n, idx);
     const targetLabel = formatNoticeTarget(n.doiTuong);
     const safeId = escapeHtml(n.id || "");
-    const safeKey = escapeHtml(noticeKey);
     const safeTitle = escapeHtml(n.tieuDe || "Thông báo");
 
     return `
-      <article class="notice-item ${isImportant ? "important" : ""} ${isRead ? "is-read" : ""}">
+      <article class="notice-item ${isImportant ? "important" : ""}">
         <div class="notice-item-head">
           <div class="notice-tags">
             <span class="notice-badge ${isImportant ? "urgent" : "normal"}">
@@ -1140,27 +1000,9 @@ function renderNoticesList() {
               ${isImportant ? "Quan trọng" : "Thông báo"}
             </span>
             <span class="notice-target">${escapeHtml(targetLabel)}</span>
-            ${!canDelete && isRead ? `
-              <span class="notice-read-tag">
-                <i class="fa-solid fa-check-double"></i> Đã đọc
-              </span>
-            ` : ""}
           </div>
           <div class="notice-head-right">
             <span class="notice-date"><i class="fa-regular fa-calendar"></i> ${escapeHtml(n.ngayDang || "")}</span>
-            ${!canDelete ? `
-              <button
-                type="button"
-                class="btn-read-notice ${isRead ? "is-read" : ""}"
-                data-notice-key="${safeKey}"
-                onclick="toggleNoticeRead(this.dataset.noticeKey)"
-                title="${isRead ? "Đánh dấu là chưa đọc" : "Đánh dấu là đã đọc"}"
-                aria-label="${isRead ? "Đánh dấu chưa đọc" : "Đánh dấu đã đọc"} ${safeTitle}"
-              >
-                <i class="fa-regular ${isRead ? "fa-envelope-open" : "fa-circle-check"}"></i>
-                <span>${isRead ? "Đã đọc" : "Đánh dấu đã đọc"}</span>
-              </button>
-            ` : ""}
             ${canDelete ? `
               <button type="button" class="btn-delete-notice" data-id="${safeId}" onclick="handleDeleteNotice(this.dataset.id)" title="Xóa thông báo" aria-label="Xóa thông báo ${safeTitle}">
                 <i class="fa-regular fa-trash-can"></i><span>Xóa</span>
@@ -1234,7 +1076,7 @@ async function handleCreateNotice(e) {
         noticesData = data.notices;
         renderNoticesList();
       }
-      notify("Đã đăng thông báo mới!");
+      notify("✅ Đã đăng thông báo mới!");
       burstConfetti(btn);
       await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {
@@ -1280,7 +1122,7 @@ async function handleDeleteNotice(noticeId) {
         noticesData = data.notices;
         renderNoticesList();
       }
-      notify("Đã xóa thông báo!");
+      notify("✅ Đã xóa thông báo!");
       await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {
       notify(data.message || "Xóa thông báo thất bại.");
@@ -1313,7 +1155,7 @@ function renderAttendanceTable() {
   updateAttSummary(rows);
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Lớp ${escapeHtml(selectedClass)} chưa có học sinh.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="5" class="empty-cell">Lớp ${selectedClass} chưa có học sinh.</td></tr>`;
     return;
   }
 
@@ -1321,32 +1163,31 @@ function renderAttendanceTable() {
     const key = `${st.lop}_${st.maHS}`;
     const cur = attendanceDraft[key] || { trangThai: "", gioDiemDanh: "", ghiChu: "" };
     const absentActive = isAbsentStatus(cur.trangThai);
-    const safeKey = escapeHtml(key);
 
     return `
-      <tr data-key="${safeKey}" style="--i:${Math.min(idx, 14)}">
-        <td><strong>${escapeHtml(st.maHS)}</strong></td>
+      <tr data-key="${key}" style="--i:${Math.min(idx, 14)}">
+        <td><strong>${st.maHS}</strong></td>
         <td>
-          <span style="color:#5e6785;font-size:12px;">${escapeHtml(st.tenThanh || "")}</span><br/>
-          <strong>${escapeHtml(st.hoTen)}</strong>
+          <span style="color:#5e6785;font-size:12px;">${st.tenThanh || ""}</span><br/>
+          <strong>${st.hoTen}</strong>
         </td>
         <td>
           <div class="status-group">
-            <button type="button" class="st-btn ${cur.trangThai === "CoMat" ? "active-present" : ""}" onclick="selectStatus('${safeKey}','CoMat')"><i class="fa-solid fa-check"></i> Có mặt</button>
-            <button type="button" class="st-btn ${absentActive ? "active-absent" : ""}" onclick="selectStatus('${safeKey}','VangPhep')"><i class="fa-solid fa-xmark"></i> Vắng</button>
+            <button type="button" class="st-btn ${cur.trangThai === "CoMat" ? "active-present" : ""}" onclick="selectStatus('${key}','CoMat')"><i class="fa-solid fa-check"></i> Có mặt</button>
+            <button type="button" class="st-btn ${absentActive ? "active-absent" : ""}" onclick="selectStatus('${key}','VangPhep')"><i class="fa-solid fa-xmark"></i> Vắng</button>
             ${absentActive ? `
               <span class="sub-status-group">
-                <button type="button" class="st-btn sub-btn ${cur.trangThai === "VangPhep" ? "active-excused" : ""}" onclick="selectStatus('${safeKey}','VangPhep')">Phép</button>
-                <button type="button" class="st-btn sub-btn ${cur.trangThai === "VangKhongPhep" ? "active-unexcused" : ""}" onclick="selectStatus('${safeKey}','VangKhongPhep')">Không phép</button>
+                <button type="button" class="st-btn sub-btn ${cur.trangThai === "VangPhep" ? "active-excused" : ""}" onclick="selectStatus('${key}','VangPhep')">Phép</button>
+                <button type="button" class="st-btn sub-btn ${cur.trangThai === "VangKhongPhep" ? "active-unexcused" : ""}" onclick="selectStatus('${key}','VangKhongPhep')">Không phép</button>
               </span>
             ` : ""}
           </div>
         </td>
         <td>
-          <span class="time-badge">${escapeHtml(cur.gioDiemDanh || "--:--:--")}</span>
+          <span class="time-badge">${cur.gioDiemDanh || "--:--:--"}</span>
         </td>
         <td>
-          <input type="text" class="note-input" placeholder="Ghi chú..." value="${escapeHtml(cur.ghiChu || "")}" oninput="updateNote('${safeKey}', this.value)" />
+          <input type="text" class="note-input" placeholder="Ghi chú..." value="${cur.ghiChu || ""}" oninput="updateNote('${key}', this.value)" />
         </td>
       </tr>
     `;
@@ -1634,7 +1475,6 @@ function _renderScoresTable() {
       scoresDraft[key] = { lessons: new Array(30).fill(""), tests: ["", "", ""] };
     }
     const d = scoresDraft[key];
-    const safeKey = escapeHtml(key);
 
     if (viewMode === "tests") {
       const lessonNums = toValidScores(d.lessons);
@@ -1643,20 +1483,20 @@ function _renderScoresTable() {
 
       return `
         <tr>
-          <td><strong>${escapeHtml(st.maHS)}</strong></td>
-          <td><span style="color:#64748b;font-size:12px;">${escapeHtml(st.tenThanh || "")}</span><br/><strong>${escapeHtml(st.hoTen)}</strong></td>
-          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${escapeHtml(d.tests[0])}" onchange="updateTestScore('${safeKey}',0,this.value)" /></td>
-          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${escapeHtml(d.tests[1])}" onchange="updateTestScore('${safeKey}',1,this.value)" /></td>
-          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${escapeHtml(d.tests[2])}" onchange="updateTestScore('${safeKey}',2,this.value)" /></td>
-          <td><strong>${escapeHtml(avgL)}</strong></td>
-          <td><span class="avg-badge">${escapeHtml(avgAll)}</span></td>
+          <td><strong>${st.maHS}</strong></td>
+          <td><span style="color:#64748b;font-size:12px;">${st.tenThanh || ""}</span><br/><strong>${st.hoTen}</strong></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[0]}" onchange="updateTestScore('${key}',0,this.value)" /></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[1]}" onchange="updateTestScore('${key}',1,this.value)" /></td>
+          <td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.tests[2]}" onchange="updateTestScore('${key}',2,this.value)" /></td>
+          <td><strong>${avgL}</strong></td>
+          <td><span class="avg-badge">${avgAll}</span></td>
         </tr>
       `;
     }
 
-    let cells = `<td><strong>${escapeHtml(st.maHS)}</strong></td><td><strong>${escapeHtml(st.hoTen)}</strong></td>`;
+    let cells = `<td><strong>${st.maHS}</strong></td><td><strong>${st.hoTen}</strong></td>`;
     for (let i = 0; i < 30; i++) {
-      cells += `<td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${escapeHtml(d.lessons[i])}" onchange="updateLessonScore('${safeKey}',${i},this.value)" /></td>`;
+      cells += `<td><input type="number" step="0.5" min="0" max="10" class="score-input" ${readOnlyAttr} value="${d.lessons[i]}" onchange="updateLessonScore('${key}',${i},this.value)" /></td>`;
     }
     return `<tr>${cells}</tr>`;
   }).join("");
@@ -1753,32 +1593,28 @@ function renderAllStudentsTable(filterClass) {
     const evalVal = (rawEval === "LenLop" || rawEval === "OLai" || rawEval === "DangHoc") ? rawEval : "DangHoc";
     const editable = canEditStudentEvaluation(st.lop);
     const evalClass = evalVal === "LenLop" ? "eval-pass" : (evalVal === "OLai" ? "eval-repeat" : "");
-    const safeKey = escapeHtml(key);
-    const safeLop = escapeHtml(st.lop);
-    const safeMaHS = escapeHtml(st.maHS);
-    const safeName = escapeHtml(st.hoTen);
 
     const nameCellHtml = canInspect
-      ? `<button type="button" class="student-name-link" onclick="openStudentDetailModal('${safeLop}','${safeMaHS}')">${safeName}</button>`
-      : `<strong>${safeName}</strong>`;
+      ? `<button type="button" class="student-name-link" onclick="openStudentDetailModal('${st.lop}','${st.maHS}')">${st.hoTen}</button>`
+      : `<strong>${st.hoTen}</strong>`;
 
     return `
       <tr>
-        <td><strong>${safeMaHS}</strong></td>
-        <td>${safeLop}</td>
-        <td>${escapeHtml(st.tenThanh || "")}</td>
+        <td><strong>${st.maHS}</strong></td>
+        <td>${st.lop}</td>
+        <td>${st.tenThanh || ""}</td>
         <td>${nameCellHtml}</td>
-        <td>${escapeHtml(st.ngaySinh || "")}</td>
-        <td>${escapeHtml(st.phuHuynh || "")}</td>
+        <td>${st.ngaySinh || ""}</td>
+        <td>${st.phuHuynh || ""}</td>
         <td>
-          <select class="eval-select ${evalClass}" ${editable ? "" : "disabled"} onchange="updateEvaluation('${safeKey}', this.value)">
+          <select class="eval-select ${evalClass}" ${editable ? "" : "disabled"} onchange="updateEvaluation('${key}', this.value)">
             <option value="DangHoc" ${evalVal === "DangHoc" ? "selected" : ""}>Đang học</option>
             <option value="LenLop" ${evalVal === "LenLop" ? "selected" : ""}>Lên lớp</option>
             <option value="OLai" ${evalVal === "OLai" ? "selected" : ""}>Ở lại lớp</option>
           </select>
         </td>
         <td>
-          <button type="button" class="btn-qr-mini" onclick="openStudentQrModal('${safeLop}','${safeMaHS}')">
+          <button type="button" class="btn-qr-mini" onclick="openStudentQrModal('${st.lop}','${st.maHS}')">
             <i class="fa-solid fa-qrcode"></i> Mã QR
           </button>
         </td>
@@ -1879,23 +1715,23 @@ function buildStudentDetailCardHtml(child) {
   const avgAll = calcAverage(lessons, tests);
 
   const lessonsHtml = lessons.map((v, i) => `
-    <div class="lesson-cell tone-${toneOf(v)}" style="animation:riseIn .45s var(--ease) both;animation-delay:${i * 14}ms"><span>B${i + 1}</span><strong>${isEmptyScoreVal(v) ? "-" : escapeHtml(v)}</strong></div>
+    <div class="lesson-cell tone-${toneOf(v)}" style="animation:riseIn .45s var(--ease) both;animation-delay:${i * 14}ms"><span>B${i + 1}</span><strong>${isEmptyScoreVal(v) ? "-" : v}</strong></div>
   `).join("");
 
   return `
     <div class="panel-card">
       <div class="child-top">
         <div>
-          <span class="kpi-tag teal">${escapeHtml(child.lop)} • Mã HS: ${escapeHtml(child.maHS)}</span>
-          <h3>${child.tenThanh ? escapeHtml(child.tenThanh) + " " : ""}${escapeHtml(child.hoTen)}</h3>
-          <p>Ngày sinh: ${escapeHtml(child.ngaySinh || "-")}</p>
+          <span class="kpi-tag teal">${child.lop} • Mã HS: ${child.maHS}</span>
+          <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen}</h3>
+          <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
         </div>
         <div class="child-summary-right">
           <div class="child-status-box">
             <span>Kết quả</span>
             <div style="margin-top:6px;">${evaluationPill(evalCode)}</div>
           </div>
-          <div class="child-avg"><span>ĐTB Chung</span><strong>${escapeHtml(avgAll)}</strong></div>
+          <div class="child-avg"><span>ĐTB Chung</span><strong>${avgAll}</strong></div>
         </div>
       </div>
 
@@ -1908,9 +1744,9 @@ function buildStudentDetailCardHtml(child) {
 
       <div class="sec-label">3 Lần Kiểm tra</div>
       <div class="tests-grid">
-        <div class="test-cell"><span>KT 1</span><strong>${isEmptyScoreVal(tests[0]) ? "-" : escapeHtml(tests[0])}</strong></div>
-        <div class="test-cell"><span>KT 2</span><strong>${isEmptyScoreVal(tests[1]) ? "-" : escapeHtml(tests[1])}</strong></div>
-        <div class="test-cell"><span>KT 3</span><strong>${isEmptyScoreVal(tests[2]) ? "-" : escapeHtml(tests[2])}</strong></div>
+        <div class="test-cell"><span>KT 1</span><strong>${isEmptyScoreVal(tests[0]) ? "-" : tests[0]}</strong></div>
+        <div class="test-cell"><span>KT 2</span><strong>${isEmptyScoreVal(tests[1]) ? "-" : tests[1]}</strong></div>
+        <div class="test-cell"><span>KT 3</span><strong>${isEmptyScoreVal(tests[2]) ? "-" : tests[2]}</strong></div>
       </div>
 
       <div class="sec-label">30 Bài học</div>
@@ -1970,23 +1806,23 @@ function renderParentChildrenView(list) {
     const avgAll = calcAverage(lessons, tests);
 
     const lessonsHtml = lessons.map((v, i) => `
-      <div class="lesson-cell tone-${toneOf(v)}" style="animation:riseIn .45s var(--ease) both;animation-delay:${i * 14}ms"><span>B${i + 1}</span><strong>${isEmptyScoreVal(v) ? "-" : escapeHtml(v)}</strong></div>
+      <div class="lesson-cell tone-${toneOf(v)}" style="animation:riseIn .45s var(--ease) both;animation-delay:${i * 14}ms"><span>B${i + 1}</span><strong>${isEmptyScoreVal(v) ? "-" : v}</strong></div>
     `).join("");
 
     return `
       <div class="panel-card">
         <div class="child-top">
           <div>
-            <span class="kpi-tag teal">${escapeHtml(child.lop || "")} • Mã HS: ${escapeHtml(child.maHS || "")}</span>
-            <h3>${child.tenThanh ? escapeHtml(child.tenThanh) + " " : ""}${escapeHtml(child.hoTen || "")}</h3>
-            <p>Ngày sinh: ${escapeHtml(child.ngaySinh || "-")}</p>
+            <span class="kpi-tag teal">${child.lop || ""} • Mã HS: ${child.maHS || ""}</span>
+            <h3>${child.tenThanh ? child.tenThanh + " " : ""}${child.hoTen || ""}</h3>
+            <p>Ngày sinh: ${child.ngaySinh || "-"}</p>
           </div>
           <div class="child-summary-right">
             <div class="child-status-box">
               <span>Kết quả</span>
               <div style="margin-top:6px;">${evaluationPill(child.ketQuaCuoiNam)}</div>
             </div>
-            <div class="child-avg"><span>ĐTB Chung</span><strong>${escapeHtml(avgAll)}</strong></div>
+            <div class="child-avg"><span>ĐTB Chung</span><strong>${avgAll}</strong></div>
           </div>
         </div>
 
@@ -1999,9 +1835,9 @@ function renderParentChildrenView(list) {
 
         <div class="sec-label">3 Lần Kiểm tra</div>
         <div class="tests-grid">
-          <div class="test-cell"><span>KT 1</span><strong>${isEmptyScoreVal(tests[0]) ? "-" : escapeHtml(tests[0])}</strong></div>
-          <div class="test-cell"><span>KT 2</span><strong>${isEmptyScoreVal(tests[1]) ? "-" : escapeHtml(tests[1])}</strong></div>
-          <div class="test-cell"><span>KT 3</span><strong>${isEmptyScoreVal(tests[2]) ? "-" : escapeHtml(tests[2])}</strong></div>
+          <div class="test-cell"><span>KT 1</span><strong>${isEmptyScoreVal(tests[0]) ? "-" : tests[0]}</strong></div>
+          <div class="test-cell"><span>KT 2</span><strong>${isEmptyScoreVal(tests[1]) ? "-" : tests[1]}</strong></div>
+          <div class="test-cell"><span>KT 3</span><strong>${isEmptyScoreVal(tests[2]) ? "-" : tests[2]}</strong></div>
         </div>
 
         <div class="sec-label">30 Bài học</div>
@@ -2009,4 +1845,304 @@ function renderParentChildrenView(list) {
       </div>
     `;
   }).join("");
+}
+
+
+// ================= CHẾ ĐỘ BẢO TRÌ & PHẢN HỒI LÀM MỚI =================
+const DEFAULT_MAINTENANCE_MESSAGE =
+  "Cổng Giáo Lý Họ Đạo Tân Thành đang được bảo trì và cập nhật để hoạt động ổn định hơn. Vui lòng quay lại sau ít phút.";
+const MAINTENANCE_STORAGE_KEY = "tanthanh_maintenance_state_v1";
+
+let maintenanceState = {
+  enabled: false,
+  message: DEFAULT_MAINTENANCE_MESSAGE,
+  updatedAt: ""
+};
+
+let refreshFeedbackTimer = null;
+
+function loadSavedMaintenanceState() {
+  try {
+    const raw = localStorage.getItem(MAINTENANCE_STORAGE_KEY);
+    if (!raw) return;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      maintenanceState = {
+        enabled: Boolean(parsed.enabled),
+        message: String(parsed.message || "").trim() || DEFAULT_MAINTENANCE_MESSAGE,
+        updatedAt: String(parsed.updatedAt || "")
+      };
+    }
+  } catch (_) {}
+}
+
+function saveLocalMaintenanceState() {
+  try {
+    localStorage.setItem(MAINTENANCE_STORAGE_KEY, JSON.stringify(maintenanceState));
+  } catch (_) {}
+}
+
+function applyMaintenanceState(nextState = null) {
+  if (nextState && typeof nextState === "object") {
+    maintenanceState = {
+      enabled: nextState.enabled !== undefined ? Boolean(nextState.enabled) : maintenanceState.enabled,
+      message:
+        nextState.message !== undefined && String(nextState.message).trim() !== ""
+          ? String(nextState.message).trim()
+          : (maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE),
+      updatedAt: nextState.updatedAt || maintenanceState.updatedAt || getNowTimeHMS()
+    };
+    saveLocalMaintenanceState();
+  }
+
+  const overlay = document.getElementById("maintenance-overlay");
+  const msgEl = document.getElementById("maint-message-text");
+  const quickDisableBtn = document.getElementById("btn-maint-disable-quick");
+  const adminBox = document.getElementById("maintenance-admin-box");
+  const adminBadge = document.getElementById("maint-admin-badge");
+  const toggleBtn = document.getElementById("btn-toggle-maintenance");
+  const msgInput = document.getElementById("maintenance-custom-message");
+  const lastUpdatedEl = document.getElementById("maint-last-updated-text");
+
+  const isAdmin = isAdminUser();
+  const shouldShowOverlay = Boolean(maintenanceState.enabled) && !isAdmin;
+
+  if (msgEl) {
+    msgEl.textContent = maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE;
+  }
+  if (overlay) {
+    overlay.classList.toggle("hidden", !shouldShowOverlay);
+  }
+  if (quickDisableBtn) {
+    quickDisableBtn.classList.toggle("hidden", !(maintenanceState.enabled && isAdmin));
+  }
+
+  if (adminBox) {
+    adminBox.classList.toggle("hidden", !isAdmin);
+    adminBox.classList.toggle("is-active", Boolean(maintenanceState.enabled));
+  }
+
+  if (msgInput && document.activeElement !== msgInput && !msgInput.value) {
+    msgInput.value = maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE;
+  }
+
+  if (adminBadge) {
+    if (maintenanceState.enabled) {
+      adminBadge.className = "maint-state-pill is-on";
+      adminBadge.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> Đang bật bảo trì';
+    } else {
+      adminBadge.className = "maint-state-pill is-off";
+      adminBadge.innerHTML = '<i class="fa-solid fa-circle-check"></i> Đang hoạt động bình thường';
+    }
+  }
+
+  if (toggleBtn) {
+    toggleBtn.classList.toggle("is-maint-on", Boolean(maintenanceState.enabled));
+    if (maintenanceState.enabled) {
+      toggleBtn.innerHTML = '<i class="fa-solid fa-power-off"></i> <span>Tắt chế độ bảo trì</span>';
+    } else {
+      toggleBtn.innerHTML = '<i class="fa-solid fa-triangle-exclamation"></i> <span>Bật chế độ bảo trì</span>';
+    }
+  }
+
+  if (lastUpdatedEl) {
+    lastUpdatedEl.textContent = maintenanceState.updatedAt
+      ? `Cập nhật lúc ${maintenanceState.updatedAt}`
+      : "Chưa có thay đổi trạng thái bảo trì";
+  }
+}
+
+async function syncMaintenanceWithBackend(action, extra = {}) {
+  const nowStr = getNowTimeHMS();
+  const customMsg =
+    (document.getElementById("maintenance-custom-message")?.value || "").trim() ||
+    maintenanceState.message ||
+    DEFAULT_MAINTENANCE_MESSAGE;
+
+  const nextEnabled =
+    action === "setMaintenance"
+      ? Boolean(extra.enabled)
+      : Boolean(maintenanceState.enabled);
+
+  maintenanceState = {
+    enabled: nextEnabled,
+    message: customMsg,
+    updatedAt: nowStr
+  };
+  saveLocalMaintenanceState();
+  applyMaintenanceState();
+
+  if (!isApiConfigured()) {
+    return { ok: true, localOnly: true };
+  }
+
+  try {
+    const res = await postApi({
+      action: "setMaintenance",
+      enabled: maintenanceState.enabled,
+      message: maintenanceState.message,
+      updatedAt: nowStr,
+      username: currentUser?.username || ""
+    });
+    if (res && res.maintenance && typeof res.maintenance === "object") {
+      applyMaintenanceState(res.maintenance);
+    }
+    return { ok: true, serverData: res };
+  } catch (_) {
+    return { ok: true, localOnly: true };
+  }
+}
+
+async function toggleMaintenanceMode() {
+  if (!isAdminUser()) {
+    notify("⛔ Chỉ Admin mới có quyền bật hoặc tắt chế độ bảo trì.");
+    return;
+  }
+  const msgInput = document.getElementById("maintenance-custom-message");
+  const typedMsg = (msgInput?.value || "").trim();
+  if (!typedMsg && !maintenanceState.enabled) {
+    notify("⛔ Vui lòng nhập nội dung thông báo bảo trì trước khi bật.");
+    msgInput?.focus();
+    return;
+  }
+
+  const nextEnabled = !maintenanceState.enabled;
+  const btn = document.getElementById("btn-toggle-maintenance");
+  if (btn) btn.disabled = true;
+
+  try {
+    await syncMaintenanceWithBackend("setMaintenance", { enabled: nextEnabled });
+    notify(
+      nextEnabled
+        ? "Đã bật chế độ bảo trì và cập nhật nội dung thông báo."
+        : "Đã tắt chế độ bảo trì, hệ thống hoạt động bình thường."
+    );
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function saveMaintenanceMessageOnly() {
+  if (!isAdminUser()) {
+    notify("⛔ Chỉ Admin mới có quyền chỉnh sửa nội dung bảo trì.");
+    return;
+  }
+  const msgInput = document.getElementById("maintenance-custom-message");
+  const typedMsg = (msgInput?.value || "").trim();
+  if (!typedMsg) {
+    notify("⛔ Nội dung thông báo bảo trì không được để trống.");
+    msgInput?.focus();
+    return;
+  }
+
+  maintenanceState.message = typedMsg;
+  await syncMaintenanceWithBackend("updateMaintenanceMessage", { enabled: maintenanceState.enabled });
+  notify("Đã lưu nội dung thông báo bảo trì.");
+}
+
+async function disableMaintenanceFromOverlay() {
+  if (!isAdminUser()) return;
+  await syncMaintenanceWithBackend("setMaintenance", { enabled: false });
+  notify("Đã tắt chế độ bảo trì.");
+}
+
+async function retryMaintenanceCheck() {
+  const btn = document.getElementById("btn-maint-retry");
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Đang kiểm tra...';
+  }
+  try {
+    loadSavedMaintenanceState();
+    await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
+    applyMaintenanceState();
+    if (!maintenanceState.enabled) {
+      showToast("Hệ thống đã hoạt động trở lại!", "success");
+    } else {
+      showToast("Hệ thống vẫn đang trong thời gian bảo trì.", "info");
+    }
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-rotate-right"></i> Kiểm tra lại ngay';
+    }
+  }
+}
+
+function setRefreshUiState(state, timeLabel = "") {
+  const btn = document.getElementById("btn-refresh-notices");
+  const icon = document.getElementById("icon-refresh-notices");
+  const label = document.getElementById("label-refresh-notices");
+  const badge = document.getElementById("notice-refresh-indicator");
+  const badgeText = document.getElementById("notice-refresh-text");
+
+  if (refreshFeedbackTimer) {
+    clearTimeout(refreshFeedbackTimer);
+    refreshFeedbackTimer = null;
+  }
+
+  if (state === "loading") {
+    if (btn) {
+      btn.disabled = true;
+      btn.classList.remove("is-refreshed");
+    }
+    if (icon) {
+      icon.className = "fa-solid fa-circle-notch fa-spin";
+    }
+    if (label) {
+      label.textContent = "Đang làm mới...";
+    }
+    if (badge && badgeText) {
+      badge.classList.remove("hidden");
+      badge.classList.add("is-loading");
+      badgeText.textContent = "Đang tải dữ liệu mới...";
+    }
+  } else if (state === "done") {
+    const stamp = timeLabel || getNowTimeHMS();
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.add("is-refreshed");
+    }
+    if (icon) {
+      icon.className = "fa-solid fa-check";
+    }
+    if (label) {
+      label.textContent = "Đã làm mới";
+    }
+    if (badge && badgeText) {
+      badge.classList.remove("hidden", "is-loading");
+      badgeText.textContent = `Đã làm mới lúc ${stamp}`;
+    }
+
+    refreshFeedbackTimer = setTimeout(() => {
+      if (btn) btn.classList.remove("is-refreshed");
+      if (icon) icon.className = "fa-solid fa-rotate-right";
+      if (label) label.textContent = "Làm mới";
+    }, 2500);
+  } else {
+    if (btn) {
+      btn.disabled = false;
+      btn.classList.remove("is-refreshed");
+    }
+    if (icon) {
+      icon.className = "fa-solid fa-rotate-right";
+    }
+    if (label) {
+      label.textContent = "Làm mới";
+    }
+  }
+}
+
+async function handleRefreshNotices() {
+  setRefreshUiState("loading");
+  const targetDate = document.getElementById("att-date")?.value || getTodayStr();
+  try {
+    await loadDataByDate(targetDate);
+    const doneTime = getNowTimeHMS();
+    setRefreshUiState("done", doneTime);
+    showToast(`Đã làm mới bảng thông báo lúc ${doneTime}`, "success");
+  } catch (_) {
+    setRefreshUiState("idle");
+    showToast("Không thể làm mới thông báo lúc này.", "error");
+  }
 }

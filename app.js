@@ -554,7 +554,7 @@ function resetLoginForms() {
   const otpInput = document.getElementById("otp-code");
   const otpErr = document.getElementById("otp-error");
   const loginErr = document.getElementById("login-error");
-  if (userDisp) userDisp.textContent = "Giáo Lý Viên";
+  if (userDisp) userDisp.textContent = "Giáo Lý Viên / Điểm Danh";
   if (otpInput) otpInput.value = "";
   if (otpErr) otpErr.textContent = "";
   if (loginErr) loginErr.textContent = "";
@@ -585,7 +585,7 @@ function showOtpStep(data, fallbackUsername = "") {
     payload.user?.username ||
     pendingLoginCreds?.username ||
     fallbackUsername ||
-    "Giáo Lý Viên";
+    "Giáo Lý Viên / Điểm Danh";
 
   const maskedEmail =
     payload.maskedEmail ||
@@ -1182,7 +1182,7 @@ function formatNoticeTarget(rawTarget) {
   const t = String(rawTarget || "ALL").trim().toUpperCase();
   if (!t || t === "ALL" || t === "TAT CA") return "Tất cả";
   if (t === "PHUHUYNH" || t === "PHỤ HUYNH") return "Phụ huynh";
-  if (t === "NHANSU") return "Giáo Lý Viên";
+  if (t === "NHANSU") return "Giáo Lý Viên / Điểm Danh";
   if (t === "KHAI TAM") return "Khai Tâm";
   if (t.startsWith("LOP ")) return "Lớp " + t.slice(4);
   return rawTarget;

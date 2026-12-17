@@ -296,7 +296,7 @@ async function handleAvatarFile(file) {
     const dataUrl = await resizeImageToDataUrl(file);
     localStorage.setItem(avatarStorageKey(), dataUrl);
     applyAvatar(dataUrl);
-    notify("✅ Đã cập nhật ảnh đại diện!");
+    notify("Đã cập nhật ảnh đại diện!");
     closeAvatarModal();
   } catch (_) {
     notify("⛔ Không lưu được ảnh. Thử một ảnh khác hoặc kiểm tra trình duyệt có chặn lưu dữ liệu không.");
@@ -1165,7 +1165,7 @@ async function handleCreateNotice(e) {
         noticesData = data.notices;
         renderNoticesList();
       }
-      notify("✅ Đã đăng thông báo mới!");
+      notify("Đã đăng thông báo mới!");
       burstConfetti(btn);
       await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {
@@ -1211,7 +1211,7 @@ async function handleDeleteNotice(noticeId) {
         noticesData = data.notices;
         renderNoticesList();
       }
-      notify("✅ Đã xóa thông báo!");
+      notify("Đã xóa thông báo!");
       await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {
       notify(data.message || "Xóa thông báo thất bại.");
@@ -1344,7 +1344,7 @@ async function saveAttendance() {
       nguoiDiemDanh: currentUser.hoTen
     });
     if (data.status === "success") {
-      notify(`✅ Đã lưu điểm danh lớp ${lop} ngày ${date.split("-").reverse().join("/")}`);
+      notify(`Đã lưu điểm danh lớp ${lop} ngày ${date.split("-").reverse().join("/")}`);
       burstConfetti(btn);
       loadDataByDate(date);
     } else {
@@ -1461,7 +1461,7 @@ function handleQrDecoded(rawText) {
     scanBox.classList.add("scan-ok");
   }
   if (statusEl) {
-    statusEl.textContent = `✅ Đã điểm danh Có mặt: ${student.tenThanh ? student.tenThanh + " " : ""}${student.hoTen} (${student.maHS}) lúc ${scanTime}`;
+    statusEl.textContent = `Đã điểm danh Có mặt: ${student.tenThanh ? student.tenThanh + " " : ""}${student.hoTen} (${student.maHS}) lúc ${scanTime}`;
   }
 }
 
@@ -1647,7 +1647,7 @@ async function saveScores() {
       username: currentUser.username || ""
     });
     if (data.status === "success") {
-      notify(`✅ Đã lưu điểm cho ${lop}`);
+      notify(`Đã lưu điểm cho ${lop}`);
       burstConfetti(btn);
       loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {
@@ -1742,7 +1742,7 @@ async function saveEvaluations() {
       username: currentUser.username || ""
     });
     if (data.status === "success") {
-      notify("✅ Đã lưu đánh giá cuối năm thành công!");
+      notify("Đã lưu đánh giá cuối năm thành công!");
       burstConfetti(btn);
       loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {

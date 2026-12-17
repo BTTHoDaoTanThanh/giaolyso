@@ -1,11 +1,12 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbz1G0FDvW-Bnq3JZYPxmOR9jhxA8dPjSQITImuMyMTs4Bd_VpR-h46OeAbDGCAozrE/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyRr5elebRLTdFMWz7kRki_3qKUHHpxnFvYwBpfGmHO5hJ3sFdAJbON6ypHEGDkLiqN-A/exec";
 
 let currentUser = null;
 let pendingOtpToken = "";
 let pendingLoginCreds = null;
 
 let allStudentsData = [];
+let noticesData = [];
 let attendanceDraft = {};
 let scoresDraft = {};
 let evaluationsDraft = {};
@@ -334,6 +335,10 @@ function getRoleNormalized() {
   return String(currentUser?.vaiTro || "").trim().toLowerCase();
 }
 
+function isAdminUser() {
+  return getRoleNormalized() === "admin";
+}
+
 function isParentUser() {
   return getRoleNormalized() === "phuhuynh";
 }
@@ -344,6 +349,14 @@ function isAttendanceOnlyUser() {
 
 function isTeacherUser() {
   return getRoleNormalized() === "giaolyvien";
+}
+
+function canPostNotice() {
+  return isAdminUser();
+}
+
+function canDeleteNotice() {
+  return isAdminUser();
 }
 
 function canInspectStudentDetail() {
@@ -423,27 +436,66 @@ function resetLoginForms() {
   pendingLoginCreds = null;
   document.getElementById("otp-form")?.classList.add("hidden");
   document.getElementById("login-form")?.classList.remove("hidden");
+  const userDisp = document.getElementById("otp-user-display");
   const otpInput = document.getElementById("otp-code");
   const otpErr = document.getElementById("otp-error");
   const loginErr = document.getElementById("login-error");
+  if (userDisp) userDisp.textContent = "Nhân sự";
   if (otpInput) otpInput.value = "";
   if (otpErr) otpErr.textContent = "";
   if (loginErr) loginErr.textContent = "";
 }
 
-function showOtpStep(message, token) {
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function showOtpStep(data, fallbackUsername = "") {
+  const payload = typeof data === "string" ? { message: data } : (data || {});
+  const token = payload.otpToken || "";
   if (!token) {
     const errEl = document.getElementById("login-error");
     if (errEl) errEl.textContent = "Thiếu mã phiên OTP từ máy chủ. Vui lòng thử lại.";
     return;
   }
+
   pendingOtpToken = token;
+  const displayName =
+    payload.displayName ||
+    payload.user?.hoTen ||
+    payload.user?.username ||
+    pendingLoginCreds?.username ||
+    fallbackUsername ||
+    "Nhân sự";
+
+  const maskedEmail =
+    payload.maskedEmail ||
+    (payload.message && payload.message.match(/[\w.*-]+@[\w.-]+/)?.[0]) ||
+    "";
+
   document.getElementById("login-form")?.classList.add("hidden");
   document.getElementById("otp-form")?.classList.remove("hidden");
+
+  const userEl = document.getElementById("otp-user-display");
   const hintEl = document.getElementById("otp-hint");
   const errEl = document.getElementById("otp-error");
-  if (hintEl) hintEl.textContent = message || "Mã OTP 6 số đã được gửi tới email của bạn.";
+
+  if (userEl) userEl.textContent = displayName;
+  if (hintEl) {
+    if (maskedEmail) {
+      hintEl.innerHTML = `Xin chào <strong>${escapeHtml(displayName)}</strong>, mã OTP 6 số đã gửi tới <strong>${escapeHtml(maskedEmail)}</strong> (hiệu lực <strong>5 phút</strong>).`;
+    } else if (payload.message) {
+      hintEl.innerHTML = `Xin chào <strong>${escapeHtml(displayName)}</strong> — ${escapeHtml(payload.message)}`;
+    } else {
+      hintEl.innerHTML = `Xin chào <strong>${escapeHtml(displayName)}</strong>, mã OTP 6 số đã được gửi tới email của bạn.`;
+    }
+  }
   if (errEl) errEl.textContent = "";
+
   const otpInput = document.getElementById("otp-code");
   if (otpInput) {
     otpInput.value = "";
@@ -504,9 +556,7 @@ document.addEventListener("DOMContentLoaded", () => {
         password: pendingLoginCreds.password
       });
       if (data.status === "otp_required") {
-        pendingOtpToken = data.otpToken || "";
-        const hintEl = document.getElementById("otp-hint");
-        if (hintEl) hintEl.textContent = data.message || "Đã gửi lại mã OTP mới.";
+        showOtpStep(data, pendingLoginCreds.username);
         showToast("Đã gửi lại mã OTP mới", "info");
       } else if (errEl) {
         errEl.textContent = data.message || "Không gửi lại được mã OTP.";
@@ -520,6 +570,8 @@ document.addEventListener("DOMContentLoaded", () => {
       }
     }
   });
+
+  document.getElementById("notice-form")?.addEventListener("submit", handleCreateNotice);
 
   document.querySelectorAll(".nav-btn").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -536,11 +588,13 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("btn-logout")?.addEventListener("click", () => {
     stopQrScanner();
     closeStudentDetailModal();
+    document.getElementById("notice-composer")?.classList.add("hidden");
     try {
       localStorage.removeItem("tanthanh_user");
       sessionStorage.removeItem("tanthanh_user");
     } catch (_) {}
     currentUser = null;
+    noticesData = [];
     resetLoginForms();
     const pwInput = document.getElementById("password");
     const eyeIcon = document.getElementById("eye-icon");
@@ -603,7 +657,7 @@ document.getElementById("login-form")?.addEventListener("submit", async (e) => {
     const data = await postApi({ action: "login", username, password });
 
     if (data.status === "otp_required") {
-      showOtpStep(data.message, data.otpToken);
+      showOtpStep(data, username);
     } else if (data.status === "success" && data.user) {
       completeAuthenticatedLogin(data.user, remember);
     } else {
@@ -704,6 +758,11 @@ function openDashboard() {
     if (el.classList.contains("nav-btn")) el.classList.toggle("hidden", !isParent);
   });
 
+  const composer = document.getElementById("notice-composer");
+  if (composer) {
+    composer.classList.toggle("hidden", !canPostNotice());
+  }
+
   const attSelect = document.getElementById("att-class-select");
   const scoreSelect = document.getElementById("score-class-select");
   const filterStudentSelect = document.getElementById("filter-student-class");
@@ -751,7 +810,7 @@ function switchTab(tabName) {
   if (tabName !== "attendance") {
     stopQrScanner();
   }
-  if (isParentUser()) {
+  if (isParentUser() && tabName !== "notices") {
     tabName = "parent-children";
   }
 
@@ -776,7 +835,8 @@ function switchTab(tabName) {
     attendance: "Điểm danh",
     scores: "Bảng điểm",
     students: "Danh sách thiếu nhi",
-    "parent-children": "Danh sách học sinh"
+    "parent-children": "Danh sách học sinh",
+    notices: "Thông báo"
   };
   const titleEl = document.getElementById("page-title");
   if (titleEl && titles[tabName] && titleEl.textContent !== titles[tabName]) {
@@ -807,10 +867,13 @@ async function loadDataByDate(dateStr) {
       if (isParent) {
         renderParentChildrenView([]);
       }
+      noticesData = [];
+      renderNoticesList();
       return;
     }
 
     let studentsList = Array.isArray(data.students) ? data.students : [];
+    noticesData = Array.isArray(data.notices) ? data.notices : [];
 
     if (isParent) {
       const allowedIds = String(currentUser.lopPhuTrach || "")
@@ -823,6 +886,7 @@ async function loadDataByDate(dateStr) {
       );
       allStudentsData = studentsList;
       renderParentChildrenView(studentsList);
+      renderNoticesList();
       return;
     }
 
@@ -866,10 +930,206 @@ async function loadDataByDate(dateStr) {
     renderAttendanceTable();
     renderScoresTable();
     renderAllStudentsTable(currentFilter);
+    renderNoticesList();
   } catch (err) {
     console.error("Lỗi tải dữ liệu:", err);
     if (isParent && parentBox) {
       parentBox.innerHTML = '<div class="panel-card empty-cell">Không tải được dữ liệu học sinh. Vui lòng thử lại.</div>';
+    }
+  }
+}
+
+// ================= THÔNG BÁO =================
+function getVisibleNotices() {
+  const role = getRoleNormalized();
+  const assignedClass = getAssignedClassForStaff();
+  const studentClasses = new Set(
+    (allStudentsData || []).map(s => String(s.lop || "").trim().toUpperCase())
+  );
+
+  return (noticesData || []).filter(n => {
+    const target = String(n.doiTuong || "ALL").trim().toUpperCase();
+    if (!target || target === "ALL" || target === "TAT CA") return true;
+    if (role === "admin") return true;
+    if (role === "phuhuynh") {
+      if (target === "PHUHUYNH" || target === "PHỤ HUYNH") return true;
+      return studentClasses.has(target);
+    }
+    if (target === "NHANSU" || target === "GIAOLYVIEN" || target === "DIEMDANH") return true;
+    if (assignedClass && target === assignedClass) return true;
+    return false;
+  });
+}
+
+function renderNoticesList() {
+  const listEl = document.getElementById("notices-list");
+  const badgeEl = document.getElementById("nav-notice-badge");
+  const visible = getVisibleNotices();
+  const canDelete = canDeleteNotice();
+
+  if (badgeEl) {
+    badgeEl.textContent = String(visible.length);
+    badgeEl.classList.toggle("hidden", visible.length === 0);
+  }
+
+  if (!listEl) return;
+
+  if (!visible.length) {
+    listEl.innerHTML = '<div class="empty-cell">Hiện chưa có thông báo nào dành cho bạn.</div>';
+    return;
+  }
+
+  listEl.innerHTML = visible.map(n => {
+    const isImportant = String(n.uuTien || "").trim().toLowerCase() === "quantrong";
+    const targetLabel = formatNoticeTarget(n.doiTuong);
+    const safeId = escapeHtml(n.id || "");
+    const safeTitle = escapeHtml(n.tieuDe || "Thông báo");
+
+    return `
+      <article class="notice-item ${isImportant ? "important" : ""}">
+        <div class="notice-item-head">
+          <div class="notice-tags">
+            <span class="notice-badge ${isImportant ? "urgent" : "normal"}">
+              <i class="fa-solid ${isImportant ? "fa-circle-exclamation" : "fa-bullhorn"}"></i>
+              ${isImportant ? "Quan trọng" : "Thông báo"}
+            </span>
+            <span class="notice-target">${escapeHtml(targetLabel)}</span>
+          </div>
+          <div class="notice-head-right">
+            <span class="notice-date"><i class="fa-regular fa-calendar"></i> ${escapeHtml(n.ngayDang || "")}</span>
+            ${canDelete ? `
+              <button type="button" class="btn-delete-notice" data-id="${safeId}" onclick="handleDeleteNotice(this.dataset.id)" title="Xóa thông báo" aria-label="Xóa thông báo ${safeTitle}">
+                <i class="fa-regular fa-trash-can"></i><span>Xóa</span>
+              </button>
+            ` : ""}
+          </div>
+        </div>
+        <h4>${safeTitle}</h4>
+        <p>${escapeHtml(n.noiDung || "").replace(/\n/g, "<br/>")}</p>
+        <div class="notice-footer">
+          <span><i class="fa-regular fa-user"></i> ${escapeHtml(n.nguoiDang || "Ban Giáo Lý")}</span>
+        </div>
+      </article>
+    `;
+  }).join("");
+}
+
+function formatNoticeTarget(rawTarget) {
+  const t = String(rawTarget || "ALL").trim().toUpperCase();
+  if (!t || t === "ALL" || t === "TAT CA") return "Tất cả";
+  if (t === "PHUHUYNH" || t === "PHỤ HUYNH") return "Phụ huynh";
+  if (t === "NHANSU") return "Nhân sự";
+  if (t === "KHAI TAM") return "Khai Tâm";
+  if (t.startsWith("LOP ")) return "Lớp " + t.slice(4);
+  return rawTarget;
+}
+
+async function handleCreateNotice(e) {
+  e.preventDefault();
+  if (!canPostNotice() || !isApiConfigured()) {
+    notify("⛔ Chỉ Admin mới có quyền đăng thông báo.");
+    return;
+  }
+
+  const titleInput = document.getElementById("notice-title");
+  const targetInput = document.getElementById("notice-target");
+  const priorityInput = document.getElementById("notice-priority");
+  const contentInput = document.getElementById("notice-content");
+  const btn = document.getElementById("btn-post-notice");
+
+  const tieuDe = titleInput?.value.trim() || "";
+  const doiTuong = targetInput?.value || "ALL";
+  const uuTien = priorityInput?.value || "Thuong";
+  const noiDung = contentInput?.value.trim() || "";
+
+  if (!tieuDe || !noiDung) {
+    notify("⛔ Vui lòng nhập đầy đủ tiêu đề và nội dung thông báo.");
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang đăng...</span>';
+  }
+
+  try {
+    const data = await postApi({
+      action: "createNotice",
+      tieuDe,
+      noiDung,
+      doiTuong,
+      uuTien,
+      nguoiDang: currentUser.hoTen || currentUser.username || "Admin",
+      username: currentUser.username || ""
+    });
+
+    if (data.status === "success") {
+      if (titleInput) titleInput.value = "";
+      if (contentInput) contentInput.value = "";
+      if (Array.isArray(data.notices)) {
+        noticesData = data.notices;
+        renderNoticesList();
+      }
+      notify("✅ Đã đăng thông báo mới!");
+      burstConfetti(btn);
+      await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
+    } else {
+      notify(data.message || "Đăng thông báo thất bại.");
+    }
+  } catch (_) {
+    notify("Lỗi kết nối khi đăng thông báo.");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-paper-plane"></i> Đăng thông báo';
+    }
+  }
+}
+
+async function handleDeleteNotice(noticeId) {
+  if (!canDeleteNotice() || !isApiConfigured()) {
+    notify("⛔ Chỉ Admin mới có quyền xóa thông báo.");
+    return;
+  }
+
+  const targetNotice = (noticesData || []).find(n => String(n.id || "") === String(noticeId || ""));
+  const label = targetNotice?.tieuDe ? `"${targetNotice.tieuDe}"` : "thông báo này";
+  if (!window.confirm(`Bạn có chắc muốn xóa ${label} không?`)) {
+    return;
+  }
+
+  const delBtn = document.querySelector(`.btn-delete-notice[data-id="${CSS.escape(String(noticeId || ""))}"]`);
+  if (delBtn) {
+    delBtn.disabled = true;
+    delBtn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang xóa...</span>';
+  }
+
+  try {
+    const data = await postApi({
+      action: "deleteNotice",
+      id: noticeId,
+      username: currentUser.username || ""
+    });
+
+    if (data.status === "success") {
+      if (Array.isArray(data.notices)) {
+        noticesData = data.notices;
+        renderNoticesList();
+      }
+      notify("✅ Đã xóa thông báo!");
+      await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
+    } else {
+      notify(data.message || "Xóa thông báo thất bại.");
+      if (delBtn) {
+        delBtn.disabled = false;
+        delBtn.innerHTML = '<i class="fa-regular fa-trash-can"></i><span>Xóa</span>';
+      }
+    }
+  } catch (_) {
+    notify("Lỗi kết nối khi xóa thông báo.");
+    if (delBtn) {
+      delBtn.disabled = false;
+      delBtn.innerHTML = '<i class="fa-regular fa-trash-can"></i><span>Xóa</span>';
     }
   }
 }

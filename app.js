@@ -1,5 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbyRr5elebRLTdFMWz7kRki_3qKUHHpxnFvYwBpfGmHO5hJ3sFdAJbON6ypHEGDkLiqN-A/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzTJFc2R8tiuIxvsbJ5aim0OXWRsrAieLTAE42JVyELE0UW1d36VsK5JaEQJNyPEDNeyQ/exec";
 
 let currentUser = null;
 let pendingOtpToken = "";

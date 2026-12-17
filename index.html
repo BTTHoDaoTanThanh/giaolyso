@@ -504,6 +504,21 @@
     </div>
   </div>
 
+  <!-- POPUP BÁO CÓ THÔNG BÁO MỚI KHI VÀO TRANG CHỦ -->
+  <div id="notice-alert-popup" class="notice-alert-popup hidden" role="status" aria-live="polite">
+    <button type="button" id="notice-popup-go" class="notice-popup-main">
+      <span class="notice-popup-icon"><i class="fa-solid fa-bullhorn"></i></span>
+      <span class="notice-popup-body">
+        <strong id="notice-popup-title">Có thông báo mới</strong>
+        <small id="notice-popup-desc">Bấm vào đây để xem mục Thông báo.</small>
+      </span>
+      <span class="notice-popup-cta">Xem ngay <i class="fa-solid fa-arrow-right"></i></span>
+    </button>
+    <button type="button" id="notice-popup-close" class="notice-popup-close" aria-label="Đóng thông báo nổi" title="Đóng">
+      <i class="fa-solid fa-xmark"></i>
+    </button>
+  </div>
+
   <!-- MODAL XEM & TẢI MÃ QR HỌC SINH -->
   <div id="qr-modal" class="qr-modal hidden" onclick="closeQrModal(event)">
     <div class="qr-modal-card anim-pop" onclick="event.stopPropagation()">

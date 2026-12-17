@@ -1280,7 +1280,7 @@ async function handleDeleteNotice(noticeId) {
         noticesData = data.notices;
         renderNoticesList();
       }
-      notify("✅ Đã xóa thông báo!");
+      notify("Đã xóa thông báo!");
       await loadDataByDate(document.getElementById("att-date")?.value || getTodayStr());
     } else {
       notify(data.message || "Xóa thông báo thất bại.");

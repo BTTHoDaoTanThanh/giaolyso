@@ -20,6 +20,27 @@
 </head>
 <body>
 
+    <!-- ================= MÀN HÌNH BẢO TRÌ HỆ THỐNG ================= -->
+  <div id="maintenance-overlay" class="maintenance-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="maint-title">
+    <div class="maintenance-card anim-pop">
+      <div class="maintenance-icon-wrap">
+        <i class="fa-solid fa-screwdriver-wrench"></i>
+      </div>
+      <span class="maintenance-badge"><i class="fa-solid fa-circle dot-pulse"></i> Đang bảo trì hệ thống</span>
+      <h2 id="maint-title">Hệ thống đang bảo trì</h2>
+      <p id="maint-message-text">Cổng Giáo Lý Họ Đạo Tân Thành đang được nâng cấp và bảo trì để hoạt động ổn định hơn. Vui lòng quay lại sau ít phút.</p>
+      <div class="maintenance-actions">
+        <button type="button" id="btn-maint-retry" class="btn-grad" onclick="retryMaintenanceCheck()">
+          <i class="fa-solid fa-rotate-right"></i> Kiểm tra lại ngay
+        </button>
+        <button type="button" id="btn-maint-disable-quick" class="btn-ghost hidden" onclick="disableMaintenanceFromOverlay()">
+          <i class="fa-solid fa-power-off"></i> Tắt chế độ bảo trì (Admin)
+        </button>
+      </div>
+      <div id="maint-status-note" class="maintenance-note">Mọi dữ liệu của bạn vẫn được an toàn.</div>
+    </div>
+  </div>
+
   <!-- ================= MÀN HÌNH ĐĂNG NHẬP ================= -->
   <section id="login-screen" class="login-screen">
     <div class="login-pane">
@@ -454,7 +475,7 @@
                 <select id="notice-target" class="control">
                   <option value="ALL">Tất cả mọi người</option>
                   <option value="PHUHUYNH">Phụ huynh</option>
-                  <option value="NHANSU">Giáo Lý Viên / Điểm Danh</option>
+                  <option value="NHANSU">Giáo lý viên</option>
                   <option value="KHAI TAM">Khai Tâm</option>
                   <option value="LOP 1">Lớp 1</option>
                   <option value="LOP 2">Lớp 2</option>
@@ -487,12 +508,43 @@
           </form>
         </div>
 
+      <!-- BẢNG ĐIỀU KHIỂN BẢO TRÌ (CHỈ DÀNH CHO ADMIN) -->
+      <div id="maintenance-admin-box" class="panel-card maintenance-admin-box hidden">
+        <div class="notice-composer-head">
+          <div>
+            <h3><i class="fa-solid fa-screwdriver-wrench"></i> Chế độ bảo trì website</h3>
+            <span>Bật lớp giao diện bảo trì cho người dùng &amp; kèm nội dung thông báo</span>
+          </div>
+          <span id="maint-admin-badge" class="maint-state-pill is-off">
+            <i class="fa-solid fa-circle-check"></i> Đang hoạt động bình thường
+          </span>
+        </div>
+        <div class="field">
+          <label for="maintenance-custom-message">Nội dung thông báo bảo trì hiển thị cho người dùng</label>
+          <textarea id="maintenance-custom-message" class="control notice-textarea" rows="2" placeholder="VD: Hệ thống đang cập nhật bảng điểm cuối kỳ, dự kiến mở lại lúc 20:00 hôm nay..."></textarea>
+        </div>
+        <div class="maintenance-admin-footer">
+          <span id="maint-last-updated-text" class="maint-meta-hint">Chưa có thay đổi trạng thái bảo trì</span>
+          <div class="toolbar-btns">
+            <button type="button" id="btn-update-maint-msg" class="btn-outline" onclick="saveMaintenanceMessageOnly()">
+              <i class="fa-solid fa-floppy-disk"></i> Lưu nội dung
+            </button>
+            <button type="button" id="btn-toggle-maintenance" class="btn-grad maint-toggle-btn" onclick="toggleMaintenanceMode()">
+              <i class="fa-solid fa-triangle-exclamation"></i> <span>Bật chế độ bảo trì</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
         <div class="panel-card">
           <div class="toolbar">
             <h3>Bảng thông báo</h3>
-            <div class="toolbar-btns">
-              <button type="button" class="btn-outline" onclick="loadDataByDate(document.getElementById('att-date')?.value || getTodayStr())">
-                <i class="fa-solid fa-rotate-right"></i> Làm mới
+            <div class="toolbar-btns refresh-group">
+              <span id="notice-refresh-indicator" class="refresh-status-badge hidden" aria-live="polite">
+                <i class="fa-solid fa-check-circle"></i> <span id="notice-refresh-text">Đã làm mới</span>
+              </span>
+              <button type="button" id="btn-refresh-notices" class="btn-outline" onclick="handleRefreshNotices()">
+                <i id="icon-refresh-notices" class="fa-solid fa-rotate-right"></i> <span id="label-refresh-notices">Làm mới</span>
               </button>
             </div>
           </div>
@@ -502,21 +554,6 @@
         </div>
       </section>
     </div>
-  </div>
-
-  <!-- POPUP BÁO CÓ THÔNG BÁO MỚI KHI VÀO TRANG CHỦ -->
-  <div id="notice-alert-popup" class="notice-alert-popup hidden" role="status" aria-live="polite">
-    <button type="button" id="notice-popup-go" class="notice-popup-main">
-      <span class="notice-popup-icon"><i class="fa-solid fa-bullhorn"></i></span>
-      <span class="notice-popup-body">
-        <strong id="notice-popup-title">Có thông báo mới</strong>
-        <small id="notice-popup-desc">Bấm vào đây để xem mục Thông báo.</small>
-      </span>
-      <span class="notice-popup-cta">Xem ngay <i class="fa-solid fa-arrow-right"></i></span>
-    </button>
-    <button type="button" id="notice-popup-close" class="notice-popup-close" aria-label="Đóng thông báo nổi" title="Đóng">
-      <i class="fa-solid fa-xmark"></i>
-    </button>
   </div>
 
   <!-- MODAL XEM & TẢI MÃ QR HỌC SINH -->

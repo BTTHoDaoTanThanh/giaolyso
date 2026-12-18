@@ -15,6 +15,13 @@
   <link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" />
   <link rel="stylesheet" href="style.css" />
+  <script>
+    /* Áp dụng sớm giao diện theo mùa đã lưu để không bị nháy màu khi tải trang */
+    try {
+      var __t = localStorage.getItem("tanthanh_theme_v1");
+      if (__t === "tet" || __t === "noel") document.documentElement.setAttribute("data-theme", __t);
+    } catch (e) {}
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 </head>
@@ -173,8 +180,16 @@
         </button>
         <button type="button" class="nav-btn" data-tab="notices">
           <i class="fa-solid fa-bullhorn"></i>
-          <span class="lbl-full">Thông báo <b id="nav-notice-badge" class="nav-badge hidden">0</b></span>
+          <span class="lbl-full"><span id="nav-notices-label">Thông báo</span> <b id="nav-notice-badge" class="nav-badge hidden">0</b></span>
           <span class="lbl-short">Thông báo</span>
+        </button>
+        <button type="button" id="nav-history-btn" class="nav-btn admin-only hidden" data-tab="history">
+          <i class="fa-solid fa-clock-rotate-left"></i>
+          <span class="lbl-full">Lịch sử hoạt động</span><span class="lbl-short">Lịch sử</span>
+        </button>
+        <button type="button" id="nav-accounts-btn" class="nav-btn admin-only hidden" data-tab="accounts">
+          <i class="fa-solid fa-users-gear"></i>
+          <span class="lbl-full">Tất cả tài khoản</span><span class="lbl-short">Tài khoản</span>
         </button>
       </nav>
     </aside>
@@ -533,6 +548,36 @@
         </div>
       </div>
 
+      <!-- CHỌN GIAO DIỆN THEO MÙA (CHỈ DÀNH CHO ADMIN) -->
+      <div id="theme-admin-box" class="panel-card theme-admin-box hidden">
+        <div class="notice-composer-head">
+          <div>
+            <h3><i class="fa-solid fa-palette"></i> Giao diện trang chủ</h3>
+            <span>Áp dụng cho toàn bộ người dùng của hệ thống</span>
+          </div>
+        </div>
+        <div class="theme-options" id="theme-options">
+          <button type="button" class="theme-option" data-theme-choice="default">
+            <span class="theme-check"><i class="fa-solid fa-check"></i></span>
+            <span class="theme-swatch sw-default"><i class="fa-solid fa-church"></i></span>
+            <strong>Mặc định</strong>
+            <small>Giao diện gốc của cổng giáo lý</small>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="tet">
+            <span class="theme-check"><i class="fa-solid fa-check"></i></span>
+            <span class="theme-swatch sw-tet">🌼</span>
+            <strong>Tết</strong>
+            <small>Hoa mai, hoa đào rơi &amp; màu đỏ vàng tươi tắn</small>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="noel">
+            <span class="theme-check"><i class="fa-solid fa-check"></i></span>
+            <span class="theme-swatch sw-noel">🎄</span>
+            <strong>Giáng sinh</strong>
+            <small>Tuyết rơi &amp; màu xanh thông, đỏ</small>
+          </button>
+        </div>
+      </div>
+
         <div class="panel-card">
           <div class="toolbar">
             <h3>Bảng thông báo</h3>
@@ -547,6 +592,104 @@
           </div>
           <div id="notices-list" class="notices-list">
             <div class="empty-cell">Chưa có thông báo nào.</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 7: LỊCH SỬ HOẠT ĐỘNG (CHỈ ADMIN) -->
+      <section id="tab-history" class="tab-panel admin-only hidden anim-tab">
+        <div class="panel-card">
+          <div class="toolbar">
+            <div class="hist-toolbar-filters">
+              <div>
+                <label for="hist-filter-type">Loại hoạt động</label>
+                <select id="hist-filter-type" class="control">
+                  <option value="ALL">Tất cả</option>
+                  <option value="login">Đăng nhập</option>
+                  <option value="logout">Đăng xuất</option>
+                  <option value="account">Đổi thông tin tài khoản</option>
+                  <option value="update">Cập nhật hệ thống</option>
+                </select>
+              </div>
+              <div class="hist-search">
+                <label for="hist-search">Tìm kiếm</label>
+                <input type="search" id="hist-search" class="control hist-search-input" placeholder="Tên, tài khoản hoặc nội dung..." />
+              </div>
+            </div>
+            <div class="toolbar-btns">
+              <button type="button" id="btn-refresh-history" class="btn-outline" onclick="loadHistory(true)">
+                <i id="icon-refresh-history" class="fa-solid fa-rotate-right"></i> Làm mới
+              </button>
+            </div>
+          </div>
+          <div id="hist-meta" class="hist-meta"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Thời gian</th>
+                  <th>Người thực hiện</th>
+                  <th>Vai trò</th>
+                  <th>Hoạt động</th>
+                  <th>Chi tiết</th>
+                </tr>
+              </thead>
+              <tbody id="history-table-body">
+                <tr><td colspan="5" class="empty-cell">Chưa có dữ liệu lịch sử.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB 8: TẤT CẢ TÀI KHOẢN (CHỈ ADMIN) -->
+      <section id="tab-accounts" class="tab-panel admin-only hidden anim-tab">
+        <div class="panel-card">
+          <div class="toolbar">
+            <div class="hist-toolbar-filters">
+              <div>
+                <label for="accs-filter-role">Vai trò</label>
+                <select id="accs-filter-role" class="control">
+                  <option value="ALL">Tất cả vai trò</option>
+                  <option value="admin">Admin</option>
+                  <option value="giaolyvien">Giáo lý viên</option>
+                  <option value="diemdanh">Điểm danh</option>
+                  <option value="phuhuynh">Phụ huynh</option>
+                </select>
+              </div>
+              <div class="hist-search">
+                <label for="accs-search">Tìm kiếm</label>
+                <input type="search" id="accs-search" class="control hist-search-input" placeholder="Tên đăng nhập, họ tên, lớp, email..." />
+              </div>
+            </div>
+            <div class="toolbar-btns">
+              <button type="button" id="btn-toggle-accs-pw" class="btn-outline">
+                <i class="fa-solid fa-eye-slash"></i> <span>Ẩn mật khẩu</span>
+              </button>
+              <button type="button" id="btn-refresh-accounts" class="btn-outline" onclick="loadAccounts(true)">
+                <i id="icon-refresh-accounts" class="fa-solid fa-rotate-right"></i> Làm mới
+              </button>
+            </div>
+          </div>
+          <div id="accs-meta" class="hist-meta"></div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Dòng</th>
+                  <th>Tên đăng nhập</th>
+                  <th>Mật khẩu</th>
+                  <th>Họ tên</th>
+                  <th>Vai trò</th>
+                  <th>Lớp phụ trách</th>
+                  <th>Email nhận OTP</th>
+                  <th>Thao tác</th>
+                </tr>
+              </thead>
+              <tbody id="accounts-table-body">
+                <tr><td colspan="8" class="empty-cell">Chưa có dữ liệu tài khoản.</td></tr>
+              </tbody>
+            </table>
           </div>
         </div>
       </section>
@@ -622,6 +765,79 @@
     </div>
   </div>
 
+  <!-- MODAL ADMIN SỬA TÀI KHOẢN -->
+  <div id="acc-admin-modal" class="aam-backdrop hidden" onclick="closeAdminAccountModal(event)">
+    <div class="aam-dialog anim-pop" onclick="event.stopPropagation()">
+      <div class="aam-head">
+        <div>
+          <h3>Sửa thông tin tài khoản</h3>
+          <p id="aam-sub">Dòng 2 trên Google Sheet</p>
+        </div>
+        <button type="button" class="qr-close-btn aam-close" onclick="closeAdminAccountModal()" aria-label="Đóng">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <form id="aam-form" class="aam-body" autocomplete="off">
+        <div class="aam-grid">
+          <div class="aam-field">
+            <label for="aam-username">Tên đăng nhập</label>
+            <input id="aam-username" type="text" class="control plain-input" required />
+          </div>
+          <div class="aam-field">
+            <label for="aam-password">Mật khẩu</label>
+            <input id="aam-password" type="text" class="control plain-input" required />
+          </div>
+          <div class="aam-field">
+            <label for="aam-hoten">Họ tên</label>
+            <input id="aam-hoten" type="text" class="control plain-input" required />
+          </div>
+          <div class="aam-field">
+            <label for="aam-role">Vai trò</label>
+            <select id="aam-role" class="control">
+              <option value="Admin">Admin</option>
+              <option value="GiaoLyVien">Giáo lý viên</option>
+              <option value="DiemDanh">Điểm danh</option>
+              <option value="PhuHuynh">Phụ huynh</option>
+            </select>
+          </div>
+          <div class="aam-field">
+            <label for="aam-lop">Lớp phụ trách</label>
+            <input id="aam-lop" type="text" class="control plain-input" placeholder="VD: LOP 3 hoặc ALL (phụ huynh: mã học sinh)" />
+          </div>
+          <div class="aam-field">
+            <label for="aam-email">Email nhận OTP</label>
+            <input id="aam-email" type="email" class="control plain-input" placeholder="name@example.com" />
+          </div>
+        </div>
+        <div id="aam-self-note" class="aam-note hidden">
+          Đây là tài khoản của bạn: không thể tự đổi vai trò. Mật khẩu của chính bạn đổi bằng cách bấm vào tên ở góc trên bên phải (có xác thực OTP).
+        </div>
+        <div id="aam-error" class="acc-otp-error" role="alert"></div>
+        <div class="aam-footer">
+          <button type="button" class="btn-outline" onclick="closeAdminAccountModal()">Hủy</button>
+          <button type="submit" id="btn-save-aam" class="btn-grad">
+            <i class="fa-solid fa-floppy-disk"></i> Lưu thay đổi
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- HỘP XÁC NHẬN ĐĂNG XUẤT -->
+  <div id="logout-confirm-modal" class="logout-confirm hidden" role="alertdialog" aria-modal="true" aria-labelledby="logout-confirm-title" onclick="closeLogoutConfirm(event)">
+    <div class="logout-confirm-card anim-pop" onclick="event.stopPropagation()">
+      <div class="logout-confirm-icon"><i class="fa-solid fa-triangle-exclamation"></i></div>
+      <h3 id="logout-confirm-title">Bạn muốn đăng xuất?</h3>
+      <p>Những thay đổi chưa bấm <strong>Lưu</strong> sẽ bị mất. Nếu đang dùng chung thiết bị, đăng xuất giúp bảo vệ tài khoản của bạn.</p>
+      <div class="logout-confirm-actions">
+        <button type="button" id="btn-logout-cancel" class="btn-outline">Ở lại</button>
+        <button type="button" id="btn-logout-confirm" class="btn-grad logout-danger">
+          <i class="fa-solid fa-right-from-bracket"></i> Đăng xuất
+        </button>
+      </div>
+    </div>
+  </div>
+
   <!-- THÔNG BÁO NỔI -->
   <div id="toast-root" aria-live="polite"></div>
 
@@ -635,7 +851,7 @@
         <div class="acc-avatar-chip"><i class="fa-solid fa-user-pen"></i></div>
         <div>
           <h3 class="acc-title">Đổi thông tin tài khoản</h3>
-          <p class="acc-subtitle">Cập nhật hồ sơ đăng nhập, email OTP &amp; mật khẩu</p>
+          <p id="acc-subtitle-text" class="acc-subtitle">Cập nhật hồ sơ đăng nhập, email OTP &amp; mật khẩu</p>
         </div>
       </div>
       <button type="button" class="acc-close-btn" onclick="closeAccountModal()" aria-label="Đóng">
@@ -660,7 +876,7 @@
         </div>
       </div>
 
-      <div class="acc-field">
+      <div id="acc-otp-email-field" class="acc-field">
         <label for="acc-otp-email">Email nhận mã OTP</label>
         <div class="acc-input-box">
           <i class="fa-regular fa-envelope acc-leading-icon"></i>
@@ -688,6 +904,32 @@
           <i class="fa-solid fa-check"></i>
           <span>Lưu thay đổi</span>
         </button>
+      </div>
+    </form>
+
+    <!-- BƯỚC XÁC THỰC OTP KHI ĐỔI MẬT KHẨU -->
+    <form id="account-otp-form" class="acc-body hidden" autocomplete="off">
+      <p id="acc-otp-hint" class="acc-otp-hint">Mã OTP 6 số đã được gửi tới email của bạn.</p>
+
+      <div class="acc-field">
+        <label for="acc-otp-code">Mã xác thực OTP</label>
+        <div class="acc-input-box acc-otp-input-box">
+          <i class="fa-solid fa-shield-halved acc-leading-icon"></i>
+          <input id="acc-otp-code" type="text" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="••••••">
+        </div>
+      </div>
+
+      <div id="acc-otp-error" class="acc-otp-error" role="alert"></div>
+
+      <div class="acc-footer">
+        <button type="button" id="btn-acc-otp-back" class="acc-btn-cancel">Quay lại</button>
+        <button id="btn-acc-otp-verify" type="submit" class="acc-btn-save">
+          <i class="fa-solid fa-check"></i>
+          <span>Xác nhận đổi mật khẩu</span>
+        </button>
+      </div>
+      <div class="acc-otp-links">
+        <button type="button" id="btn-acc-otp-resend" class="btn-link-muted">Gửi lại mã OTP</button>
       </div>
     </form>
   </div>

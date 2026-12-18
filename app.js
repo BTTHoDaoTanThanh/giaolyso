@@ -808,7 +808,7 @@ function openDashboard() {
 
   const pageTitle = document.getElementById("page-title");
   if (pageTitle) {
-    pageTitle.textContent = isParent ? "Danh sách học sinh" : "Bảng điều khiển giáo lý";
+    pageTitle.textContent = isParent ? "Danh sách thiếu nhi" : "Bảng điều khiển giáo lý";
   }
 
   switchTab(isParent ? "parent-children" : "overview");
@@ -846,8 +846,8 @@ function switchTab(tabName) {
     overview: "Bảng điều khiển giáo lý",
     attendance: "Điểm danh",
     scores: "Bảng điểm",
-    students: "Danh sách thiếu nhi",
-    "parent-children": "Danh sách học sinh",
+    students: "Danh sách nhiếu nhi",
+    "parent-children": "Danh sách thiếu nhi",
     notices: isAdminUser() ? "Thông báo / Giao diện" : "Thông báo",
     history: "Lịch sử hoạt động",
     accounts: "Tất cả tài khoản"

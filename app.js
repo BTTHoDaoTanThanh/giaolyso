@@ -1,6 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzqg8QJzpoZxG7K4XspZe6k1hPy02ExlzFpdJVuJxVLccW9lWjSRIOb8w2i0S1wTvye5Q/exec";
-
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRrqHDqXlpBULmKRfYUkasl05ynA9EdPxhwH9Cq0VHuj7CAxMyjD-OSAbzfExnL9S4cQ/exec";
 let currentUser = null;
 let pendingOtpToken = "";
 let pendingLoginCreds = null;
@@ -590,7 +589,8 @@ document.addEventListener("DOMContentLoaded", () => {
   document.getElementById("score-view-mode")?.addEventListener("change", renderScoresTable);
   document.getElementById("filter-student-class")?.addEventListener("change", e => renderAllStudentsTable(e.target.value));
 
-  document.getElementById("btn-logout")?.addEventListener("click", () => {
+  window.performLogout = () => {
+    reportLogout();
     stopQrScanner();
     closeStudentDetailModal();
     document.getElementById("notice-composer")?.classList.add("hidden");
@@ -610,7 +610,8 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     document.getElementById("dashboard-screen")?.classList.add("hidden");
     document.getElementById("login-screen")?.classList.remove("hidden");
-  });
+  };
+  document.getElementById("btn-logout")?.addEventListener("click", () => openLogoutConfirm());
 
   let saved = "";
   try {
@@ -765,6 +766,7 @@ function openDashboard() {
   });
 
   applyMaintenanceState();
+  setupAdminExtras();
   const composer = document.getElementById("notice-composer");
   if (composer) {
     composer.classList.toggle("hidden", !canPostNotice());
@@ -814,6 +816,9 @@ function openDashboard() {
 }
 
 function switchTab(tabName) {
+  if ((tabName === "history" || tabName === "accounts") && !isAdminUser()) {
+    tabName = "overview";
+  }
   if (tabName !== "attendance") {
     stopQrScanner();
   }
@@ -843,7 +848,9 @@ function switchTab(tabName) {
     scores: "Bảng điểm",
     students: "Danh sách thiếu nhi",
     "parent-children": "Danh sách học sinh",
-    notices: "Thông báo"
+    notices: isAdminUser() ? "Thông báo / Giao diện" : "Thông báo",
+    history: "Lịch sử hoạt động",
+    accounts: "Tất cả tài khoản"
   };
   const titleEl = document.getElementById("page-title");
   if (titleEl && titles[tabName] && titleEl.textContent !== titles[tabName]) {
@@ -851,6 +858,13 @@ function switchTab(tabName) {
     titleEl.classList.remove("swap");
     void titleEl.offsetWidth;
     titleEl.classList.add("swap");
+  }
+
+  if (tabName === "history") {
+    loadHistory();
+  }
+  if (tabName === "accounts") {
+    loadAccounts();
   }
 }
 
@@ -883,6 +897,9 @@ async function loadDataByDate(dateStr) {
     noticesData = Array.isArray(data.notices) ? data.notices : [];
     if (data.maintenance && typeof data.maintenance === "object") {
       applyMaintenanceState(data.maintenance);
+    }
+    if (data.theme && typeof data.theme === "object") {
+      applyServerTheme(data.theme);
     }
 
     if (isParent) {
@@ -2239,6 +2256,7 @@ async function saveMaintenanceMessageOnly() {
 }
 
 function closeMaintenanceToLogin() {
+  reportLogout();
   const overlay = document.getElementById("maintenance-overlay");
   if (overlay) overlay.classList.add("hidden");
   stopQrScanner();
@@ -2366,8 +2384,8 @@ async function handleRefreshNotices() {
 // ================= ĐỔI THÔNG TIN TÀI KHOẢN (ADMIN / DIEMDANH / GIAOLYVIEN) =================
 function canEditAccountProfile() {
   const role = getRoleNormalized().replace(/\s+/g, "");
-  return ["admin", "diemdanh", "giaolyvien", "giáo lý viên", "điểm danh"].includes(getRoleNormalized())
-    || role === "admin" || role === "diemdanh" || role === "giaolyvien";
+  return ["admin", "diemdanh", "giaolyvien", "giáo lý viên", "điểm danh", "phuhuynh"].includes(getRoleNormalized())
+    || role === "admin" || role === "diemdanh" || role === "giaolyvien" || role === "phuhuynh";
 }
 
 function syncAccountNameTrigger() {
@@ -2375,7 +2393,9 @@ function syncAccountNameTrigger() {
   if (!nameEl) return;
   const allowed = canEditAccountProfile();
   nameEl.classList.toggle("profile-name-editable", allowed);
-  nameEl.title = allowed ? "Bấm để đổi Email (tên đăng nhập), Họ tên, Mật khẩu, Email nhận OTP" : "";
+  nameEl.title = allowed
+    ? (isParentUser() ? "Bấm để đổi Tên đăng nhập, Họ tên, Mật khẩu" : "Bấm để đổi Email (tên đăng nhập), Họ tên, Mật khẩu, Email nhận OTP")
+    : "";
   nameEl.onclick = allowed ? openAccountModal : null;
 }
 
@@ -2405,8 +2425,70 @@ function closeAccountModal(e) {
   modal.classList.add("hidden");
 }
 
+let accountUpdateBusy = false;
+let lastAccountSubmitAt = 0;
+let pendingAccountUpdate = null; // { payload, otpToken, matKhau } khi đang chờ OTP đổi mật khẩu
+
+function applyAccountUpdateSuccess(user, newPassword, message) {
+  currentUser = {
+    ...currentUser,
+    ...user,
+    matKhau: newPassword || currentUser.matKhau || ""
+  };
+  try {
+    if (localStorage.getItem("tanthanh_user")) {
+      localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+    }
+    if (sessionStorage.getItem("tanthanh_user")) {
+      sessionStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+    }
+  } catch (_) {}
+
+  const nameEl = document.getElementById("display-name");
+  if (nameEl) nameEl.textContent = currentUser.hoTen || "Người dùng";
+  syncAccountNameTrigger();
+  closeAccountModal();
+  notify(message || "Đã cập nhật thông tin tài khoản thành công!");
+}
+
+function showAccountOtpStep(data) {
+  document.getElementById("account-form")?.classList.add("hidden");
+  document.getElementById("account-otp-form")?.classList.remove("hidden");
+
+  const hintEl = document.getElementById("acc-otp-hint");
+  if (hintEl) {
+    const masked = data && data.maskedEmail ? escapeHtml(data.maskedEmail) : "email của bạn";
+    hintEl.innerHTML =
+      `Để bảo mật, mã OTP 6 số đã được gửi tới <strong>${masked}</strong> (hiệu lực <strong>5 phút</strong>). ` +
+      `Nhập mã này để hoàn tất đổi mật khẩu.`;
+  }
+  const errEl = document.getElementById("acc-otp-error");
+  if (errEl) errEl.textContent = "";
+  const codeEl = document.getElementById("acc-otp-code");
+  if (codeEl) {
+    codeEl.value = "";
+    codeEl.focus();
+  }
+}
+
+function resetAccountOtpStep() {
+  pendingAccountUpdate = null;
+  document.getElementById("account-otp-form")?.classList.add("hidden");
+  document.getElementById("account-form")?.classList.remove("hidden");
+  const errEl = document.getElementById("acc-otp-error");
+  if (errEl) errEl.textContent = "";
+  const codeEl = document.getElementById("acc-otp-code");
+  if (codeEl) codeEl.value = "";
+}
+
 async function handleUpdateAccountProfile(e) {
-  e.preventDefault();
+  if (e && e.preventDefault) e.preventDefault();
+
+  // Form này được gắn sự kiện submit ở 2 nơi nên chặn gọi trùng (tránh gửi 2 email OTP)
+  const nowTs = Date.now();
+  if (accountUpdateBusy || nowTs - lastAccountSubmitAt < 600) return;
+  lastAccountSubmitAt = nowTs;
+
   if (!canEditAccountProfile() || !isApiConfigured()) {
     notify("⛔ Bạn không có quyền thực hiện thao tác này.");
     return;
@@ -2414,22 +2496,28 @@ async function handleUpdateAccountProfile(e) {
 
   const emailLogin = (document.getElementById("acc-email")?.value || "").trim();
   const hoTen = (document.getElementById("acc-hoten")?.value || "").trim();
-  const otpEmail = (document.getElementById("acc-otp-email")?.value || "").trim();
+  const parentMode = isParentUser();
+  const otpEmail = parentMode
+    ? String(currentUser?.otpEmail || currentUser?.email || "").trim()
+    : (document.getElementById("acc-otp-email")?.value || "").trim();
   const matKhau = (document.getElementById("acc-matkhau")?.value || "").trim();
   const btn = document.getElementById("btn-save-account");
 
-  if (!emailLogin || !hoTen || !otpEmail) {
-    notify("⛔ Vui lòng nhập đầy đủ Email (tên đăng nhập), Họ tên và Email nhận mã OTP.");
+  if (!emailLogin || !hoTen || (!parentMode && !otpEmail)) {
+    notify(parentMode
+      ? "⛔ Vui lòng nhập đầy đủ Tên đăng nhập và Họ tên."
+      : "⛔ Vui lòng nhập đầy đủ Email (tên đăng nhập), Họ tên và Email nhận mã OTP.");
     return;
   }
 
+  accountUpdateBusy = true;
   if (btn) {
     btn.disabled = true;
     btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang lưu...</span>';
   }
 
   try {
-    const data = await postApi({
+    const payload = {
       action: "updateAccountProfile",
       username: currentUser.username || "",
       newUsername: emailLogin,
@@ -2437,40 +2525,128 @@ async function handleUpdateAccountProfile(e) {
       email: otpEmail,
       otpEmail,
       matKhau
-    });
+    };
+    const data = await postApi(payload);
 
-    if (data.status === "success" && data.user) {
-      currentUser = {
-        ...currentUser,
-        ...data.user,
-        matKhau: matKhau || currentUser.matKhau || ""
-      };
-      try {
-        if (localStorage.getItem("tanthanh_user")) {
-          localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
-        }
-        if (sessionStorage.getItem("tanthanh_user")) {
-          sessionStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
-        }
-      } catch (_) {}
-
-      const nameEl = document.getElementById("display-name");
-      if (nameEl) nameEl.textContent = currentUser.hoTen || "Người dùng";
-      syncAccountNameTrigger();
-      closeAccountModal();
-      notify("Đã cập nhật thông tin tài khoản thành công!");
+    if (data.status === "otp_required" && data.otpToken) {
+      pendingAccountUpdate = { payload, otpToken: data.otpToken, matKhau };
+      showAccountOtpStep(data);
+      showToast(data.message || "Đã gửi mã OTP tới email của bạn.", "info");
+    } else if (data.status === "success" && data.user) {
+      applyAccountUpdateSuccess(data.user, matKhau);
     } else {
       notify(data.message || "Cập nhật tài khoản thất bại.");
     }
   } catch (_) {
     notify("Lỗi kết nối khi cập nhật tài khoản.");
   } finally {
+    accountUpdateBusy = false;
     if (btn) {
       btn.disabled = false;
       btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu thay đổi';
     }
   }
 }
+
+async function handleAccountOtpSubmit() {
+  if (!pendingAccountUpdate || accountUpdateBusy) return;
+  const codeEl = document.getElementById("acc-otp-code");
+  const errEl = document.getElementById("acc-otp-error");
+  const btn = document.getElementById("btn-acc-otp-verify");
+  const otp = (codeEl?.value || "").trim();
+  if (errEl) errEl.textContent = "";
+
+  if (!/^\d{6}$/.test(otp)) {
+    if (errEl) errEl.textContent = "Vui lòng nhập đủ 6 chữ số OTP.";
+    return;
+  }
+
+  accountUpdateBusy = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang xác thực...</span>';
+  }
+
+  try {
+    const data = await postApi({
+      action: "verifyPasswordOtp",
+      otpToken: pendingAccountUpdate.otpToken,
+      otp,
+      username: pendingAccountUpdate.payload.username
+    });
+
+    if (data.status === "success" && data.user) {
+      const newPass = pendingAccountUpdate.matKhau;
+      applyAccountUpdateSuccess(data.user, newPass, "Đã đổi mật khẩu thành công!");
+    } else if (data.expired) {
+      resetAccountOtpStep();
+      notify(data.message || "Mã OTP đã hết hạn. Vui lòng bấm lưu để nhận mã mới.");
+    } else if (errEl) {
+      errEl.textContent = data.message || "Mã OTP không chính xác!";
+    }
+  } catch (_) {
+    if (errEl) errEl.textContent = "Lỗi kết nối khi xác thực OTP.";
+  } finally {
+    accountUpdateBusy = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-check"></i><span>Xác nhận đổi mật khẩu</span>';
+    }
+  }
+}
+
+async function resendAccountOtp() {
+  if (!pendingAccountUpdate || accountUpdateBusy) return;
+  const errEl = document.getElementById("acc-otp-error");
+  const resendBtn = document.getElementById("btn-acc-otp-resend");
+  if (errEl) errEl.textContent = "";
+  accountUpdateBusy = true;
+  if (resendBtn) {
+    resendBtn.disabled = true;
+    resendBtn.textContent = "Đang gửi lại...";
+  }
+  try {
+    const data = await postApi(pendingAccountUpdate.payload);
+    if (data.status === "otp_required" && data.otpToken) {
+      pendingAccountUpdate.otpToken = data.otpToken;
+      showAccountOtpStep(data);
+      showToast("Đã gửi lại mã OTP mới", "info");
+    } else if (errEl) {
+      errEl.textContent = data.message || "Không gửi lại được mã OTP.";
+    }
+  } catch (_) {
+    if (errEl) errEl.textContent = "Lỗi kết nối khi gửi lại OTP.";
+  } finally {
+    accountUpdateBusy = false;
+    if (resendBtn) {
+      resendBtn.disabled = false;
+      resendBtn.textContent = "Gửi lại mã OTP";
+    }
+  }
+}
+
+(function bindAccountOtpEvents() {
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "account-otp-form") {
+      e.preventDefault();
+      handleAccountOtpSubmit();
+    }
+  });
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest("#btn-acc-otp-back")) {
+      resetAccountOtpStep();
+    } else if (t.closest("#btn-acc-otp-resend")) {
+      resendAccountOtp();
+    }
+  }, true);
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "acc-otp-code") {
+      e.target.value = e.target.value.replace(/\D/g, "").slice(0, 6);
+    }
+  });
+})();
 
 (function bindAccountProfileClickRobust() {
   function tryOpenFromTarget(target) {
@@ -2603,4 +2779,893 @@ async function handleUpdateAccountProfile(e) {
     const emailEl = document.getElementById("acc-email");
     if (emailEl) emailEl.type = "text";
   };
+})();
+
+
+// Mở/đóng hộp tài khoản luôn quay về bước nhập thông tin (không kẹt ở bước OTP)
+(function hookAccountOtpReset() {
+  const prevOpen = window.openAccountModal;
+  const prevClose = window.closeAccountModal;
+  window.openAccountModal = function () {
+    resetAccountOtpStep();
+    if (typeof prevOpen === "function") prevOpen.apply(this, arguments);
+    applyAccountModalRoleUi();
+  };
+  window.closeAccountModal = function (e) {
+    const modal = document.getElementById("account-modal");
+    const willClose = modal && !modal.classList.contains("hidden") && !(e && e.target !== modal);
+    if (typeof prevClose === "function") prevClose.apply(this, arguments);
+    if (willClose) setTimeout(resetAccountOtpStep, 230);
+  };
+})();
+
+// ================= GHI LỊCH SỬ ĐĂNG XUẤT =================
+function reportLogout() {
+  if (!currentUser || !isApiConfigured()) return;
+  try {
+    postApi({ action: "logout", username: currentUser.username || "" }).catch(() => {});
+  } catch (_) {}
+}
+
+// ================= HIỆU ỨNG RƠI: HOA MAI / HOA ĐÀO / TUYẾT =================
+const FX = (function () {
+  let canvas = null;
+  let ctx = null;
+  let raf = 0;
+  let mode = "";
+  let parts = [];
+  let W = 0;
+  let H = 0;
+  let DPR = 1;
+  let lastT = 0;
+  let resizeTimer = null;
+  const spriteCache = {};
+
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  function reducedMotion() {
+    try {
+      return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function makeSprite(size, drawFn) {
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    const g = c.getContext("2d");
+    g.translate(size / 2, size / 2);
+    drawFn(g, size / 2);
+    return c;
+  }
+
+  // ----- Tuyết -----
+  function drawSnowDot(g, r) {
+    // Viền xanh nhạt + bóng mờ để bông tuyết trắng vẫn nhìn rõ trên nền sáng
+    g.shadowColor = "rgba(60, 110, 190, 0.75)";
+    g.shadowBlur = r * 0.32;
+    g.fillStyle = "#ffffff";
+    g.beginPath();
+    g.arc(0, 0, r * 0.5, 0, Math.PI * 2);
+    g.fill();
+    g.shadowBlur = 0;
+    g.lineWidth = r * 0.07;
+    g.strokeStyle = "rgba(110, 160, 220, 0.9)";
+    g.stroke();
+  }
+
+  function drawSnowCrystal(g, r) {
+    g.shadowColor = "rgba(60, 110, 190, 0.9)";
+    g.shadowBlur = r * 0.2;
+    g.strokeStyle = "#ffffff";
+    g.lineWidth = r * 0.13;
+    g.lineCap = "round";
+    for (let k = 0; k < 6; k++) {
+      g.save();
+      g.rotate((k * Math.PI) / 3);
+      g.beginPath();
+      g.moveTo(0, 0);
+      g.lineTo(0, -r * 0.82);
+      g.moveTo(0, -r * 0.46);
+      g.lineTo(-r * 0.2, -r * 0.64);
+      g.moveTo(0, -r * 0.46);
+      g.lineTo(r * 0.2, -r * 0.64);
+      g.stroke();
+      g.restore();
+    }
+  }
+
+  // ----- Hoa đào / hoa mai -----
+  function petalPath(g, len, notch) {
+    g.beginPath();
+    g.moveTo(0, 0);
+    if (notch) {
+      g.bezierCurveTo(-len * 0.55, -len * 0.3, -len * 0.55, -len * 0.98, -len * 0.09, -len * 0.95);
+      g.lineTo(0, -len * 0.84);
+      g.lineTo(len * 0.09, -len * 0.95);
+      g.bezierCurveTo(len * 0.55, -len * 0.98, len * 0.55, -len * 0.3, 0, 0);
+    } else {
+      g.bezierCurveTo(-len * 0.62, -len * 0.22, -len * 0.52, -len * 1.0, 0, -len * 0.98);
+      g.bezierCurveTo(len * 0.52, -len * 1.0, len * 0.62, -len * 0.22, 0, 0);
+    }
+    g.closePath();
+  }
+
+  function fillPetal(g, len, notch, deep, light, edge, lineW) {
+    const grad = g.createLinearGradient(0, 0, 0, -len);
+    grad.addColorStop(0, deep);
+    grad.addColorStop(1, light);
+    g.fillStyle = grad;
+    petalPath(g, len, notch);
+    g.fill();
+    g.lineWidth = lineW;
+    g.strokeStyle = edge;
+    g.stroke();
+  }
+
+  function drawFlower(g, r, cfg) {
+    const len = r * 0.9;
+    for (let k = 0; k < 5; k++) {
+      g.save();
+      g.rotate((k * 2 * Math.PI) / 5);
+      fillPetal(g, len, cfg.notch, cfg.deep, cfg.light, cfg.edge, r * 0.035);
+      g.restore();
+    }
+    g.fillStyle = cfg.center;
+    g.beginPath();
+    g.arc(0, 0, r * 0.13, 0, Math.PI * 2);
+    g.fill();
+    g.fillStyle = cfg.stamen;
+    for (let k = 0; k < 9; k++) {
+      const a = (k * 2 * Math.PI) / 9;
+      g.beginPath();
+      g.arc(Math.cos(a) * r * 0.24, Math.sin(a) * r * 0.24, r * 0.04, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+
+  const DAO = { notch: true, deep: "#ff6f98", light: "#ffd0de", edge: "rgba(214,70,110,0.6)", center: "#ffd54f", stamen: "#ff4f7f" };
+  const MAI = { notch: false, deep: "#ffb800", light: "#ffe97a", edge: "rgba(184,120,0,0.75)", center: "#e07b00", stamen: "#fff6c8" };
+
+  function buildSprites(m) {
+    if (spriteCache[m]) return spriteCache[m];
+    let list;
+    if (m === "tet") {
+      list = [
+        { c: makeSprite(72, (g, r) => drawFlower(g, r * 0.95, MAI)), w: 3, min: 17, max: 30, vmin: 34, vmax: 62, spin: 1.1, tumble: 1.2 },
+        { c: makeSprite(72, (g, r) => drawFlower(g, r * 0.95, DAO)), w: 3, min: 17, max: 30, vmin: 34, vmax: 62, spin: 1.1, tumble: 1.2 },
+        {
+          c: makeSprite(64, (g, r) => { g.translate(0, r * 0.5); fillPetal(g, r * 1.05, true, "#ff7ea3", "#ffd6e2", "rgba(214,70,110,0.55)", r * 0.04); }),
+          w: 2.2, min: 12, max: 22, vmin: 40, vmax: 74, spin: 2.2, tumble: 3
+        },
+        {
+          c: makeSprite(64, (g, r) => { g.translate(0, r * 0.5); fillPetal(g, r * 1.05, false, "#ffc300", "#fff08a", "rgba(184,120,0,0.7)", r * 0.04); }),
+          w: 1.6, min: 12, max: 20, vmin: 40, vmax: 74, spin: 2.2, tumble: 3
+        }
+      ];
+    } else {
+      list = [
+        { c: makeSprite(48, drawSnowDot), w: 8, min: 8, max: 20, vmin: 26, vmax: 66, spin: 0.2, tumble: 0 },
+        { c: makeSprite(64, drawSnowCrystal), w: 2, min: 14, max: 24, vmin: 24, vmax: 52, spin: 0.7, tumble: 0 }
+      ];
+    }
+    const total = list.reduce((a, b) => a + b.w, 0);
+    spriteCache[m] = { list, total };
+    return spriteCache[m];
+  }
+
+  function pickSprite() {
+    const set = buildSprites(mode);
+    let n = Math.random() * set.total;
+    for (const item of set.list) {
+      n -= item.w;
+      if (n <= 0) return item;
+    }
+    return set.list[0];
+  }
+
+  function spawn(p, initial) {
+    const t = pickSprite();
+    const slow = reducedMotion() ? 0.5 : 1;
+    p.img = t.c;
+    p.size = rand(t.min, t.max);
+    p.x = rand(0, W);
+    p.y = initial ? rand(-20, H) : -p.size * 1.5 - rand(0, H * 0.12);
+    p.vy = rand(t.vmin, t.vmax) * slow;
+    p.amp = rand(10, 40);
+    p.freq = rand(0.5, 1.3);
+    p.phase = rand(0, Math.PI * 2);
+    p.rot = rand(0, Math.PI * 2);
+    p.vr = rand(-t.spin, t.spin) * slow;
+    p.tumble = t.tumble ? rand(t.tumble * 0.6, t.tumble * 1.4) : 0;
+    p.alpha = rand(0.78, 1);
+    p.t = rand(0, 10);
+    return p;
+  }
+
+  function targetCount() {
+    const area = W * H;
+    const base = mode === "tet" ? area / 42000 : area / 22000;
+    const lo = mode === "tet" ? 14 : 30;
+    const hi = mode === "tet" ? 36 : 80;
+    let n = Math.max(lo, Math.min(hi, Math.round(base)));
+    if (reducedMotion()) n = Math.max(8, Math.round(n / 3));
+    return n;
+  }
+
+  function resize() {
+    if (!canvas) return;
+    W = window.innerWidth;
+    H = window.innerHeight;
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(W * DPR);
+    canvas.height = Math.round(H * DPR);
+    const want = targetCount();
+    while (parts.length < want) parts.push(spawn({}, true));
+    if (parts.length > want) parts.length = want;
+  }
+
+  function frame(ts) {
+    raf = requestAnimationFrame(frame);
+    const dt = Math.min(0.05, (ts - lastT) / 1000 || 0.016);
+    lastT = ts;
+
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i];
+      p.t += dt;
+      p.y += p.vy * dt;
+      p.rot += p.vr * dt;
+      if (p.y - p.size > H) {
+        spawn(p, false);
+        continue;
+      }
+      const px = p.x + Math.sin(p.t * p.freq + p.phase) * p.amp;
+      const sx = p.tumble ? 0.35 + 0.65 * Math.abs(Math.cos(p.t * p.tumble)) : 1;
+
+      ctx.save();
+      ctx.globalAlpha = p.alpha;
+      ctx.translate(px, p.y);
+      ctx.rotate(p.rot);
+      if (sx !== 1) ctx.scale(sx, 1);
+      ctx.drawImage(p.img, -p.size / 2, -p.size / 2, p.size, p.size);
+      ctx.restore();
+    }
+  }
+
+  function start() {
+    if (raf || !canvas || document.hidden) return;
+    lastT = performance.now();
+    raf = requestAnimationFrame(frame);
+  }
+
+  function stop() {
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  function ensureCanvas() {
+    if (canvas) return;
+    canvas = document.createElement("canvas");
+    canvas.id = "fx-canvas";
+    canvas.setAttribute("aria-hidden", "true");
+    document.body.appendChild(canvas);
+    ctx = canvas.getContext("2d");
+  }
+
+  function setMode(next) {
+    if (next === mode) return;
+    mode = next || "";
+    stop();
+    parts = [];
+    if (!mode) {
+      if (canvas) {
+        canvas.remove();
+        canvas = null;
+        ctx = null;
+      }
+      return;
+    }
+    ensureCanvas();
+    resize();
+    start();
+  }
+
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(resize, 150);
+  });
+
+  // Tạm dừng khi chuyển tab để tiết kiệm pin
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stop();
+    else if (mode) start();
+  });
+
+  return { setMode };
+})();
+
+// ================= GIAO DIỆN THEO MÙA (ADMIN ĐỔI, MỌI NGƯỜI THẤY) =================
+const THEME_STORAGE_KEY = "tanthanh_theme_v1";
+const THEME_CODES = ["default", "tet", "noel"];
+const THEME_META_COLORS = { default: "#1f7ae0", tet: "#d62839", noel: "#16895a" };
+let currentTheme = "default";
+let themeSaving = false;
+
+function normalizeTheme(val) {
+  const t = String(val || "").trim().toLowerCase();
+  return THEME_CODES.includes(t) ? t : "default";
+}
+
+function updateThemePickerUi() {
+  document.querySelectorAll("[data-theme-choice]").forEach(btn => {
+    btn.classList.toggle("is-active", btn.getAttribute("data-theme-choice") === currentTheme);
+  });
+}
+
+function applyTheme(theme, options = {}) {
+  const next = normalizeTheme(theme);
+  const root = document.documentElement;
+
+  if (options.animate && next !== currentTheme) {
+    root.classList.add("theme-switching");
+    setTimeout(() => root.classList.remove("theme-switching"), 800);
+  }
+  currentTheme = next;
+
+  if (next === "default") root.removeAttribute("data-theme");
+  else root.setAttribute("data-theme", next);
+
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, next);
+  } catch (_) {}
+
+  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_META_COLORS[next]);
+  updateThemePickerUi();
+  FX.setMode(next === "default" ? "" : next);
+}
+
+function applyServerTheme(themeState) {
+  if (themeSaving || !themeState) return;
+  applyTheme(themeState.theme, { animate: true });
+}
+
+async function syncThemeFromServer() {
+  if (!isApiConfigured()) return;
+  try {
+    const res = await fetch(`${SCRIPT_URL}?action=getTheme`);
+    if (!res.ok) return;
+    const data = await res.json();
+    if (data && data.status === "success" && data.theme) {
+      applyServerTheme(data.theme);
+    }
+  } catch (_) {}
+}
+
+async function chooseSiteTheme(choice) {
+  if (!isAdminUser()) {
+    showToast("Chỉ Admin mới có quyền thay đổi giao diện.", "error");
+    return;
+  }
+  const next = normalizeTheme(choice);
+  if (next === currentTheme || themeSaving || !isApiConfigured()) return;
+
+  const prev = currentTheme;
+  const buttons = document.querySelectorAll("[data-theme-choice]");
+  themeSaving = true;
+  buttons.forEach(b => (b.disabled = true));
+  applyTheme(next, { animate: true });
+
+  try {
+    const data = await postApi({
+      action: "setTheme",
+      theme: next,
+      username: currentUser?.username || ""
+    });
+    if (data.status === "success") {
+      showToast(data.message || "Đã đổi giao diện.", "success");
+    } else {
+      applyTheme(prev, { animate: true });
+      showToast(data.message || "Đổi giao diện thất bại.", "error");
+    }
+  } catch (_) {
+    applyTheme(prev, { animate: true });
+    showToast("Lỗi kết nối khi đổi giao diện.", "error");
+  } finally {
+    themeSaving = false;
+    buttons.forEach(b => (b.disabled = false));
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target && e.target.closest && e.target.closest("[data-theme-choice]");
+  if (btn) chooseSiteTheme(btn.getAttribute("data-theme-choice"));
+});
+
+// Bật các mục chỉ dành cho Admin (khung chọn giao diện + tab Lịch sử)
+function setupAdminExtras() {
+  const admin = isAdminUser();
+  document.getElementById("theme-admin-box")?.classList.toggle("hidden", !admin);
+  document.getElementById("nav-history-btn")?.classList.toggle("hidden", !admin);
+  document.getElementById("nav-accounts-btn")?.classList.toggle("hidden", !admin);
+  const noticesLabel = document.getElementById("nav-notices-label");
+  if (noticesLabel) noticesLabel.textContent = admin ? "Thông báo / Giao diện" : "Thông báo";
+  if (!admin) {
+    accountsData = [];
+    const accBody = document.getElementById("accounts-table-body");
+    if (accBody) accBody.innerHTML = '<tr><td colspan="8" class="empty-cell">Chưa có dữ liệu tài khoản.</td></tr>';
+    historyData = [];
+    const body = document.getElementById("history-table-body");
+    if (body) body.innerHTML = '<tr><td colspan="5" class="empty-cell">Chưa có dữ liệu lịch sử.</td></tr>';
+  }
+  updateThemePickerUi();
+}
+
+// ================= LỊCH SỬ HOẠT ĐỘNG (CHỈ ADMIN) =================
+let historyData = [];
+let historyLoading = false;
+
+const HISTORY_TYPES = {
+  LOGIN:         { label: "Đăng nhập",         icon: "fa-right-to-bracket",   cls: "t-login",   group: "login" },
+  LOGOUT:        { label: "Đăng xuất",         icon: "fa-right-from-bracket", cls: "t-logout",  group: "logout" },
+  PROFILE:       { label: "Đổi thông tin",     icon: "fa-user-pen",           cls: "t-account", group: "account" },
+  PASSWORD:      { label: "Đổi mật khẩu",      icon: "fa-key",                cls: "t-account", group: "account" },
+  ACCOUNT_ADMIN: { label: "Admin sửa tài khoản", icon: "fa-user-gear",        cls: "t-account", group: "account" },
+  ATTENDANCE:    { label: "Điểm danh",         icon: "fa-clipboard-check",    cls: "t-update",  group: "update" },
+  SCORES:        { label: "Cập nhật điểm số",  icon: "fa-star",               cls: "t-update",  group: "update" },
+  EVALUATION:    { label: "Đánh giá cuối năm", icon: "fa-award",              cls: "t-update",  group: "update" },
+  NOTICE_ADD:    { label: "Đăng thông báo",    icon: "fa-bullhorn",           cls: "t-update",  group: "update" },
+  NOTICE_DELETE: { label: "Xóa thông báo",     icon: "fa-trash-can",          cls: "t-danger",  group: "update" },
+  MAINTENANCE:   { label: "Bảo trì hệ thống",  icon: "fa-screwdriver-wrench", cls: "t-update",  group: "update" },
+  THEME:         { label: "Đổi giao diện",     icon: "fa-palette",            cls: "t-update",  group: "update" }
+};
+
+const HISTORY_ROLE_LABELS = {
+  admin: "Admin",
+  giaolyvien: "Giáo lý viên",
+  diemdanh: "Điểm danh",
+  phuhuynh: "Phụ huynh"
+};
+
+function historyRoleLabel(role) {
+  const key = String(role || "").trim().toLowerCase();
+  return HISTORY_ROLE_LABELS[key] || String(role || "") || "—";
+}
+
+function getFilteredHistory() {
+  const type = document.getElementById("hist-filter-type")?.value || "ALL";
+  const keyword = (document.getElementById("hist-search")?.value || "").trim().toLowerCase();
+
+  return historyData.filter(item => {
+    const meta = HISTORY_TYPES[item.hanhDong];
+    if (type !== "ALL" && (!meta || meta.group !== type)) return false;
+    if (!keyword) return true;
+    const haystack = [
+      item.hoTen,
+      item.username,
+      item.chiTiet,
+      item.thoiGian,
+      historyRoleLabel(item.vaiTro),
+      meta ? meta.label : item.hanhDong
+    ].join(" ").toLowerCase();
+    return haystack.includes(keyword);
+  });
+}
+
+function renderHistoryTable() {
+  const body = document.getElementById("history-table-body");
+  const metaEl = document.getElementById("hist-meta");
+  if (!body) return;
+
+  const list = getFilteredHistory();
+
+  if (metaEl) {
+    metaEl.textContent = historyData.length
+      ? `Hiển thị ${list.length}/${historyData.length} hoạt động gần nhất (mới nhất ở trên cùng).`
+      : "";
+  }
+
+  if (!list.length) {
+    body.innerHTML = `<tr><td colspan="5" class="empty-cell">${
+      historyData.length ? "Không có hoạt động nào khớp bộ lọc." : "Chưa có dữ liệu lịch sử."
+    }</td></tr>`;
+    return;
+  }
+
+  body.innerHTML = list.map(item => {
+    const meta = HISTORY_TYPES[item.hanhDong] || { label: item.hanhDong || "Khác", icon: "fa-circle-info", cls: "" };
+    const name = item.hoTen || item.username || "Không rõ";
+    return `
+      <tr>
+        <td class="hist-time">${escapeHtml(item.thoiGian)}</td>
+        <td class="hist-user"><strong>${escapeHtml(name)}</strong>${
+          item.username && item.hoTen ? `<span>${escapeHtml(item.username)}</span>` : ""
+        }</td>
+        <td>${escapeHtml(historyRoleLabel(item.vaiTro))}</td>
+        <td><span class="hist-pill ${meta.cls}"><i class="fa-solid ${meta.icon}"></i> ${escapeHtml(meta.label)}</span></td>
+        <td class="hist-detail">${escapeHtml(item.chiTiet)}</td>
+      </tr>`;
+  }).join("");
+}
+
+async function loadHistory(force = false) {
+  if (!isAdminUser() || !isApiConfigured() || historyLoading) return;
+  const body = document.getElementById("history-table-body");
+  const icon = document.getElementById("icon-refresh-history");
+
+  historyLoading = true;
+  icon?.classList.add("fa-spin");
+  if (body && (force || !historyData.length)) {
+    body.innerHTML = '<tr><td colspan="5" class="empty-cell"><i class="fa-solid fa-circle-notch fa-spin"></i> Đang tải lịch sử...</td></tr>';
+  }
+
+  try {
+    const data = await postApi({ action: "getHistory", username: currentUser?.username || "" });
+    if (data.status === "success") {
+      historyData = Array.isArray(data.history) ? data.history : [];
+      renderHistoryTable();
+      if (force) showToast("Đã làm mới lịch sử hoạt động", "success");
+    } else {
+      if (body) body.innerHTML = `<tr><td colspan="5" class="empty-cell">${escapeHtml(data.message || "Không tải được lịch sử.")}</td></tr>`;
+    }
+  } catch (_) {
+    if (body) body.innerHTML = '<tr><td colspan="5" class="empty-cell">Không tải được lịch sử. Vui lòng thử lại.</td></tr>';
+  } finally {
+    historyLoading = false;
+    icon?.classList.remove("fa-spin");
+  }
+}
+
+(function bindHistoryFilters() {
+  let timer = null;
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "hist-filter-type") renderHistoryTable();
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "hist-search") {
+      clearTimeout(timer);
+      timer = setTimeout(renderHistoryTable, 180);
+    }
+  });
+})();
+
+// ================= KHỞI TẠO GIAO DIỆN KHI TẢI TRANG =================
+(function initSiteTheme() {
+  let saved = "default";
+  try {
+    saved = localStorage.getItem(THEME_STORAGE_KEY) || "default";
+  } catch (_) {}
+  applyTheme(saved);   // hiện ngay giao diện đã lưu
+  syncThemeFromServer(); // rồi đồng bộ với giao diện Admin đang đặt
+})();
+
+
+// ================= HỘP XÁC NHẬN ĐĂNG XUẤT =================
+function openLogoutConfirm() {
+  const modal = document.getElementById("logout-confirm-modal");
+  if (!modal) {
+    window.performLogout && window.performLogout();
+    return;
+  }
+  modal.classList.remove("hidden");
+  document.getElementById("btn-logout-cancel")?.focus(); // mặc định chọn "Ở lại" cho an toàn
+}
+
+function closeLogoutConfirm(e) {
+  const modal = document.getElementById("logout-confirm-modal");
+  if (!modal) return;
+  if (e && e.target !== modal) return;
+  modal.classList.add("hidden");
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target;
+  if (!t || !t.closest) return;
+  if (t.closest("#btn-logout-cancel")) {
+    closeLogoutConfirm();
+  } else if (t.closest("#btn-logout-confirm")) {
+    closeLogoutConfirm();
+    if (typeof window.performLogout === "function") window.performLogout();
+  }
+}, true);
+
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  closeLogoutConfirm();
+  closeAdminAccountModal();
+});
+
+// ================= HỘP ĐỔI THÔNG TIN: GIAO DIỆN RIÊNG CHO PHỤ HUYNH =================
+function applyAccountModalRoleUi() {
+  const parent = isParentUser();
+  const field = document.getElementById("acc-otp-email-field");
+  const input = document.getElementById("acc-otp-email");
+  const sub = document.getElementById("acc-subtitle-text");
+  if (field) field.classList.toggle("hidden", parent);
+  if (input) input.required = !parent;
+  if (sub) {
+    sub.textContent = parent
+      ? "Cập nhật tên đăng nhập, họ tên & mật khẩu"
+      : "Cập nhật hồ sơ đăng nhập, email OTP & mật khẩu";
+  }
+}
+
+function persistCurrentUser() {
+  try {
+    if (localStorage.getItem("tanthanh_user")) {
+      localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+    }
+    if (sessionStorage.getItem("tanthanh_user")) {
+      sessionStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+    }
+  } catch (_) {}
+}
+
+// ================= TẤT CẢ TÀI KHOẢN (CHỈ ADMIN) =================
+let accountsData = [];
+let accountsLoading = false;
+let accountsShowPassword = true;
+let editingAccountRow = 0;
+
+const ACCOUNT_ROLE_OPTIONS = [
+  ["Admin", "Admin"],
+  ["GiaoLyVien", "Giáo lý viên"],
+  ["DiemDanh", "Điểm danh"],
+  ["PhuHuynh", "Phụ huynh"]
+];
+
+function accountColSpanRow(text) {
+  return `<tr><td colspan="8" class="empty-cell">${text}</td></tr>`;
+}
+
+function isSelfAccount(acc) {
+  return String(acc?.username || "").trim().toLowerCase() === String(currentUser?.username || "").trim().toLowerCase();
+}
+
+function getFilteredAccounts() {
+  const role = document.getElementById("accs-filter-role")?.value || "ALL";
+  const keyword = (document.getElementById("accs-search")?.value || "").trim().toLowerCase();
+
+  // Giữ nguyên thứ tự như trong Google Sheet
+  return accountsData.filter(acc => {
+    if (role !== "ALL" && String(acc.vaiTro || "").trim().toLowerCase() !== role) return false;
+    if (!keyword) return true;
+    return [acc.username, acc.hoTen, acc.lopPhuTrach, acc.email, historyRoleLabel(acc.vaiTro)]
+      .join(" ")
+      .toLowerCase()
+      .includes(keyword);
+  });
+}
+
+function renderAccountsTable() {
+  const body = document.getElementById("accounts-table-body");
+  const metaEl = document.getElementById("accs-meta");
+  if (!body) return;
+
+  const list = getFilteredAccounts();
+  if (metaEl) {
+    metaEl.textContent = accountsData.length
+      ? `Hiển thị ${list.length}/${accountsData.length} tài khoản (theo thứ tự trong Google Sheet).`
+      : "";
+  }
+
+  if (!list.length) {
+    body.innerHTML = accountColSpanRow(accountsData.length ? "Không có tài khoản nào khớp bộ lọc." : "Chưa có dữ liệu tài khoản.");
+    return;
+  }
+
+  body.innerHTML = list.map(acc => {
+    const roleKey = String(acc.vaiTro || "").trim().toLowerCase();
+    const pwText = accountsShowPassword ? escapeHtml(acc.matKhau) : "••••••••";
+    return `
+      <tr>
+        <td class="hist-time">${acc.row}</td>
+        <td><strong>${escapeHtml(acc.username)}</strong>${isSelfAccount(acc) ? '<span class="acc-you-tag">Bạn</span>' : ""}</td>
+        <td class="acc-pw-cell${accountsShowPassword ? "" : " is-hidden"}">${pwText}</td>
+        <td>${escapeHtml(acc.hoTen)}</td>
+        <td><span class="acc-role-pill r-${escapeHtml(roleKey)}">${escapeHtml(historyRoleLabel(acc.vaiTro))}</span></td>
+        <td>${escapeHtml(acc.lopPhuTrach) || "—"}</td>
+        <td class="acc-email-cell">${escapeHtml(acc.email) || "—"}</td>
+        <td><button type="button" class="btn-row-edit" data-edit-account="${acc.row}"><i class="fa-solid fa-pen"></i> Sửa</button></td>
+      </tr>`;
+  }).join("");
+}
+
+async function loadAccounts(force = false) {
+  if (!isAdminUser() || !isApiConfigured() || accountsLoading) return;
+  const body = document.getElementById("accounts-table-body");
+  const icon = document.getElementById("icon-refresh-accounts");
+
+  if (!currentUser?.matKhau) {
+    if (body) body.innerHTML = accountColSpanRow("Phiên đăng nhập cũ nên chưa xác minh được quyền. Vui lòng đăng xuất rồi đăng nhập lại.");
+    return;
+  }
+
+  accountsLoading = true;
+  icon?.classList.add("fa-spin");
+  if (body && (force || !accountsData.length)) {
+    body.innerHTML = accountColSpanRow('<i class="fa-solid fa-circle-notch fa-spin"></i> Đang tải danh sách tài khoản...');
+  }
+
+  try {
+    const data = await postApi({
+      action: "getAccounts",
+      username: currentUser.username || "",
+      password: currentUser.matKhau || ""
+    });
+    if (data.status === "success") {
+      accountsData = Array.isArray(data.accounts) ? data.accounts : [];
+      renderAccountsTable();
+      if (force) showToast("Đã làm mới danh sách tài khoản", "success");
+    } else if (body) {
+      body.innerHTML = accountColSpanRow(escapeHtml(data.message || "Không tải được danh sách tài khoản."));
+    }
+  } catch (_) {
+    if (body) body.innerHTML = accountColSpanRow("Không tải được danh sách tài khoản. Vui lòng thử lại.");
+  } finally {
+    accountsLoading = false;
+    icon?.classList.remove("fa-spin");
+  }
+}
+
+function openAdminAccountModal(row) {
+  const acc = accountsData.find(a => a.row === Number(row));
+  const modal = document.getElementById("acc-admin-modal");
+  if (!acc || !modal) return;
+
+  editingAccountRow = acc.row;
+  const self = isSelfAccount(acc);
+
+  document.getElementById("aam-sub").textContent = `Dòng ${acc.row} trên Google Sheet`;
+  document.getElementById("aam-username").value = acc.username;
+  document.getElementById("aam-password").value = acc.matKhau;
+  document.getElementById("aam-hoten").value = acc.hoTen;
+  document.getElementById("aam-lop").value = acc.lopPhuTrach;
+  document.getElementById("aam-email").value = acc.email;
+  document.getElementById("aam-error").textContent = "";
+
+  // Danh sách vai trò; nếu vai trò trong sheet lạ thì thêm đúng giá trị đó để không bị mất
+  const roleSel = document.getElementById("aam-role");
+  const current = String(acc.vaiTro || "").trim();
+  const options = ACCOUNT_ROLE_OPTIONS.slice();
+  if (current && !options.some(([v]) => v.toLowerCase() === current.toLowerCase())) {
+    options.push([current, current]);
+  }
+  roleSel.innerHTML = options.map(([v, label]) => `<option value="${escapeHtml(v)}">${escapeHtml(label)}</option>`).join("");
+  const match = options.find(([v]) => v.toLowerCase() === current.toLowerCase());
+  roleSel.value = match ? match[0] : options[0][0];
+
+  // Tài khoản của chính Admin: khóa vai trò & mật khẩu
+  roleSel.disabled = self;
+  document.getElementById("aam-password").disabled = self;
+  document.getElementById("aam-self-note").classList.toggle("hidden", !self);
+
+  modal.classList.remove("hidden");
+  document.getElementById("aam-username").focus();
+}
+
+function closeAdminAccountModal(e) {
+  const modal = document.getElementById("acc-admin-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  if (e && e.target !== modal) return;
+  modal.classList.add("hidden");
+  editingAccountRow = 0;
+}
+
+let adminAccountSaving = false;
+async function saveAdminAccount() {
+  if (adminAccountSaving || !editingAccountRow) return;
+  const acc = accountsData.find(a => a.row === editingAccountRow);
+  if (!acc) return;
+
+  const errEl = document.getElementById("aam-error");
+  const btn = document.getElementById("btn-save-aam");
+  const fields = {
+    username: document.getElementById("aam-username").value.trim(),
+    matKhau: document.getElementById("aam-password").value.trim(),
+    hoTen: document.getElementById("aam-hoten").value.trim(),
+    vaiTro: document.getElementById("aam-role").value,
+    lopPhuTrach: document.getElementById("aam-lop").value.trim(),
+    email: document.getElementById("aam-email").value.trim()
+  };
+  errEl.textContent = "";
+
+  if (!fields.username || !fields.matKhau || !fields.hoTen) {
+    errEl.textContent = "Tên đăng nhập, mật khẩu và họ tên không được để trống.";
+    return;
+  }
+
+  adminAccountSaving = true;
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Đang lưu...';
+  }
+
+  try {
+    const data = await postApi({
+      action: "adminUpdateAccount",
+      username: currentUser.username || "",
+      password: currentUser.matKhau || "",
+      row: acc.row,
+      originalUsername: acc.username,
+      fields
+    });
+
+    if (data.status === "success" && data.account) {
+      const idx = accountsData.findIndex(a => a.row === acc.row);
+      if (idx >= 0) accountsData[idx] = data.account;
+
+      // Admin sửa chính mình (tên đăng nhập / họ tên / email...) -> cập nhật phiên đang dùng
+      if (data.isSelf) {
+        currentUser = {
+          ...currentUser,
+          username: data.account.username,
+          hoTen: data.account.hoTen,
+          lopPhuTrach: data.account.lopPhuTrach,
+          email: data.account.email,
+          otpEmail: data.account.email
+        };
+        persistCurrentUser();
+        const nameEl = document.getElementById("display-name");
+        if (nameEl) nameEl.textContent = currentUser.hoTen || "Người dùng";
+      }
+
+      renderAccountsTable();
+      closeAdminAccountModal();
+      showToast(data.message || "Đã lưu thay đổi tài khoản!", "success");
+    } else {
+      errEl.textContent = data.message || "Lưu thất bại.";
+    }
+  } catch (_) {
+    errEl.textContent = "Lỗi kết nối khi lưu tài khoản.";
+  } finally {
+    adminAccountSaving = false;
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu thay đổi';
+    }
+  }
+}
+
+(function bindAccountsTab() {
+  let timer = null;
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    const editBtn = t.closest("[data-edit-account]");
+    if (editBtn) {
+      openAdminAccountModal(editBtn.getAttribute("data-edit-account"));
+      return;
+    }
+    if (t.closest("#btn-toggle-accs-pw")) {
+      accountsShowPassword = !accountsShowPassword;
+      const btn = document.getElementById("btn-toggle-accs-pw");
+      if (btn) {
+        btn.innerHTML = accountsShowPassword
+          ? '<i class="fa-solid fa-eye-slash"></i> <span>Ẩn mật khẩu</span>'
+          : '<i class="fa-solid fa-eye"></i> <span>Hiện mật khẩu</span>';
+      }
+      renderAccountsTable();
+    }
+  });
+  document.addEventListener("change", (e) => {
+    if (e.target && e.target.id === "accs-filter-role") renderAccountsTable();
+  });
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "accs-search") {
+      clearTimeout(timer);
+      timer = setTimeout(renderAccountsTable, 180);
+    }
+  });
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "aam-form") {
+      e.preventDefault();
+      saveAdminAccount();
+    }
+  });
 })();

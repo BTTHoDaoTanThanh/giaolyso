@@ -1,5 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRrqHDqXlpBULmKRfYUkasl05ynA9EdPxhwH9Cq0VHuj7CAxMyjD-OSAbzfExnL9S4cQ/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRmvqYNBE68D9x4r1tm5HbQA34TlXxzzBXgfsrFaKXHJsOobUN_U8DAW9SKQ7xGKwXGw/exec";
 let currentUser = null;
 let pendingOtpToken = "";
 let pendingLoginCreds = null;
@@ -2394,7 +2394,7 @@ function syncAccountNameTrigger() {
   const allowed = canEditAccountProfile();
   nameEl.classList.toggle("profile-name-editable", allowed);
   nameEl.title = allowed
-    ? (isParentUser() ? "Bấm để đổi Tên đăng nhập, Họ tên, Mật khẩu" : "Bấm để đổi Email (tên đăng nhập), Họ tên, Mật khẩu, Email nhận OTP")
+    ? (isParentUser() ? "Bấm để đổi Họ tên, Mật khẩu" : "Bấm để đổi Email (tên đăng nhập), Họ tên, Mật khẩu, Email nhận OTP")
     : "";
   nameEl.onclick = allowed ? openAccountModal : null;
 }
@@ -2494,9 +2494,12 @@ async function handleUpdateAccountProfile(e) {
     return;
   }
 
-  const emailLogin = (document.getElementById("acc-email")?.value || "").trim();
   const hoTen = (document.getElementById("acc-hoten")?.value || "").trim();
   const parentMode = isParentUser();
+  // Phụ huynh không được đổi tên đăng nhập: luôn giữ nguyên tên đăng nhập hiện tại
+  const emailLogin = parentMode
+    ? String(currentUser?.username || "").trim()
+    : (document.getElementById("acc-email")?.value || "").trim();
   const otpEmail = parentMode
     ? String(currentUser?.otpEmail || currentUser?.email || "").trim()
     : (document.getElementById("acc-otp-email")?.value || "").trim();
@@ -2505,7 +2508,7 @@ async function handleUpdateAccountProfile(e) {
 
   if (!emailLogin || !hoTen || (!parentMode && !otpEmail)) {
     notify(parentMode
-      ? "⛔ Vui lòng nhập đầy đủ Tên đăng nhập và Họ tên."
+      ? "⛔ Vui lòng nhập Họ tên."
       : "⛔ Vui lòng nhập đầy đủ Email (tên đăng nhập), Họ tên và Email nhận mã OTP.");
     return;
   }
@@ -3386,11 +3389,23 @@ function applyAccountModalRoleUi() {
   const field = document.getElementById("acc-otp-email-field");
   const input = document.getElementById("acc-otp-email");
   const sub = document.getElementById("acc-subtitle-text");
+  const userEl = document.getElementById("acc-email");
+  const lockHint = document.getElementById("acc-username-lock-hint");
   if (field) field.classList.toggle("hidden", parent);
   if (input) input.required = !parent;
+  // Phụ huynh: khóa ô Tên đăng nhập (chỉ xem, không sửa được)
+  if (userEl) {
+    if (parent) userEl.value = currentUser?.username || "";
+    userEl.readOnly = parent;
+    userEl.classList.toggle("acc-input-locked", parent);
+    if (parent) userEl.setAttribute("aria-readonly", "true");
+    else userEl.removeAttribute("aria-readonly");
+    userEl.tabIndex = parent ? -1 : 0;
+  }
+  if (lockHint) lockHint.classList.toggle("hidden", !parent);
   if (sub) {
     sub.textContent = parent
-      ? "Cập nhật tên đăng nhập, họ tên & mật khẩu"
+      ? "Cập nhật họ tên & mật khẩu"
       : "Cập nhật hồ sơ đăng nhập, email OTP & mật khẩu";
   }
 }

@@ -2711,3 +2711,10 @@ html[data-theme] .control.plain-input {
   .aam-grid { grid-template-columns: 1fr; }
   .aam-head, .aam-body { padding-left: 18px; padding-right: 18px; }
 }
+
+/* Ô Tên đăng nhập bị khóa (tài khoản Phụ huynh không được đổi) */
+#account-modal .acc-input-box input.acc-input-locked {
+  opacity: 0.7;
+  cursor: not-allowed;
+  user-select: none;
+}

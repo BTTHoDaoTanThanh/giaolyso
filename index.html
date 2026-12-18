@@ -861,7 +861,10 @@
 
     <form id="account-form" class="acc-body" onsubmit="handleUpdateAccountProfile(event)">
       <div class="acc-field">
-        <label for="acc-email">Tên đăng nhập</label>
+        <div class="acc-label-row">
+          <label for="acc-email">Tên đăng nhập</label>
+          <span id="acc-username-lock-hint" class="acc-hint hidden"><i class="fa-solid fa-lock"></i> Không thể thay đổi</span>
+        </div>
         <div class="acc-input-box">
           <i class="fa-regular fa-user acc-leading-icon"></i>
           <input id="acc-email" type="text" required autocomplete="username" placeholder="Nhập tên đăng nhập">

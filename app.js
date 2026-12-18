@@ -1,5 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbywcaQZrVvjVRUU-o6lXOcXULVtpJBR02W1aWGSh3Ka9HbTA26TKaw-P_-zgaXjDnnh6A/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbzqg8QJzpoZxG7K4XspZe6k1hPy02ExlzFpdJVuJxVLccW9lWjSRIOb8w2i0S1wTvye5Q/exec";
 
 let currentUser = null;
 let pendingOtpToken = "";
@@ -505,7 +505,10 @@ function showOtpStep(data, fallbackUsername = "") {
 
 function completeAuthenticatedLogin(user, remember = false) {
   if (!user || !user.hoTen || !user.vaiTro) return;
-  currentUser = user;
+  currentUser = {
+    ...user,
+    matKhau: user.matKhau || pendingLoginCreds?.password || ""
+  };
   try {
     if (remember) {
       localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
@@ -748,6 +751,7 @@ function openDashboard() {
   const roleEl = document.getElementById("display-role");
   if (nameEl) nameEl.textContent = currentUser.hoTen || "Người dùng";
   if (roleEl) roleEl.textContent = currentUser.vaiTro || "Thành viên";
+  syncAccountNameTrigger();
   setupAvatar();
 
   const isParent = isParentUser();
@@ -1032,9 +1036,12 @@ function renderNoticesList() {
   const showReadControls = !isAdmin;
   const readSet = showReadControls ? getReadNoticeKeys() : new Set();
 
-  const unreadList = showReadControls
-    ? visible.filter((n, idx) => !isNoticeRead(n, idx, readSet))
+  const unreadEntries = showReadControls
+    ? visible
+        .map((n, idx) => ({ notice: n, key: getNoticeItemKey(n, idx) }))
+        .filter(item => !readSet.has(item.key))
     : [];
+  const unreadList = unreadEntries.map(item => item.notice);
 
   if (badgeEl) {
     if (isAdmin) {
@@ -1044,6 +1051,10 @@ function renderNoticesList() {
       badgeEl.textContent = String(unreadList.length);
       badgeEl.classList.toggle("hidden", unreadList.length === 0);
     }
+  }
+
+  if (showReadControls && unreadEntries.length > 0) {
+    maybeShowNewNoticePopup(unreadEntries);
   }
 
   if (listEl) {
@@ -1107,6 +1118,79 @@ function renderNoticesList() {
       `;
     }).join("");
   }
+}
+
+
+let activePopupNoticeKey = "";
+let noticePopupTimer = null;
+const NOTICE_POPUP_AUTO_CLOSE_MS = 6000;
+const shownNoticePopupKeys = new Set();
+
+function clearNoticePopupTimer() {
+  if (noticePopupTimer) {
+    clearTimeout(noticePopupTimer);
+    noticePopupTimer = null;
+  }
+}
+
+function scheduleNoticePopupAutoClose() {
+  clearNoticePopupTimer();
+  noticePopupTimer = setTimeout(() => {
+    closeNoticePopup();
+  }, NOTICE_POPUP_AUTO_CLOSE_MS);
+}
+
+function maybeShowNewNoticePopup(unreadEntries) {
+  if (isAdminUser() || !Array.isArray(unreadEntries) || unreadEntries.length === 0) return;
+  const modal = document.getElementById("notice-popup-modal");
+  if (!modal || !modal.classList.contains("hidden")) return;
+
+  const entry = unreadEntries.find(item => !shownNoticePopupKeys.has(item.key));
+  if (!entry) return;
+
+  activePopupNoticeKey = entry.key;
+  shownNoticePopupKeys.add(entry.key);
+
+  modal.classList.remove("is-closing");
+  modal.classList.remove("hidden");
+
+  modal.onmouseenter = () => clearNoticePopupTimer();
+  modal.onmouseleave = () => {
+    if (!modal.classList.contains("hidden")) {
+      scheduleNoticePopupAutoClose();
+    }
+  };
+
+  scheduleNoticePopupAutoClose();
+}
+
+function closeNoticePopup(e) {
+  const modal = document.getElementById("notice-popup-modal");
+  if (!modal) return;
+  if (e && e.target !== modal) return;
+  clearNoticePopupTimer();
+  if (modal.classList.contains("hidden") || modal.classList.contains("is-closing")) return;
+  modal.classList.add("is-closing");
+  setTimeout(() => {
+    modal.classList.add("hidden");
+    modal.classList.remove("is-closing");
+  }, 280);
+}
+
+function markPopupNoticeRead() {
+  if (activePopupNoticeKey && !isAdminUser()) {
+    const set = getReadNoticeKeys();
+    set.add(activePopupNoticeKey);
+    saveReadNoticeKeys(set);
+    renderNoticesList();
+    showToast("Đã đánh dấu thông báo là đã đọc", "success");
+  }
+  closeNoticePopup();
+}
+
+function openNoticesTabFromPopup() {
+  closeNoticePopup();
+  switchTab("notices");
 }
 
 function formatNoticeTarget(rawTarget) {
@@ -1609,6 +1693,7 @@ function updateLessonScore(key, idx, val) {
   if (isAttendanceOnlyUser()) return;
   if (!scoresDraft[key]) scoresDraft[key] = { lessons: new Array(30).fill(""), tests: ["", "", ""] };
   scoresDraft[key].lessons[idx] = parseScoreInput(val);
+  tintAllScores();
 }
 
 async function saveScores() {
@@ -1938,12 +2023,14 @@ function renderParentChildrenView(list) {
 
 
 // ================= CHẾ ĐỘ BẢO TRÌ & PHẢN HỒI LÀM MỚI =================
+const DEFAULT_MAINTENANCE_TITLE = "Hệ thống đang bảo trì";
 const DEFAULT_MAINTENANCE_MESSAGE =
   "Cổng Giáo Lý Họ Đạo Tân Thành đang được bảo trì và cập nhật để hoạt động ổn định hơn. Vui lòng quay lại sau ít phút.";
 const MAINTENANCE_STORAGE_KEY = "tanthanh_maintenance_state_v1";
 
 let maintenanceState = {
   enabled: false,
+  title: DEFAULT_MAINTENANCE_TITLE,
   message: DEFAULT_MAINTENANCE_MESSAGE,
   updatedAt: ""
 };
@@ -1958,6 +2045,7 @@ function loadSavedMaintenanceState() {
     if (parsed && typeof parsed === "object") {
       maintenanceState = {
         enabled: Boolean(parsed.enabled),
+        title: String(parsed.title || "").trim() || DEFAULT_MAINTENANCE_TITLE,
         message: String(parsed.message || "").trim() || DEFAULT_MAINTENANCE_MESSAGE,
         updatedAt: String(parsed.updatedAt || "")
       };
@@ -1975,6 +2063,10 @@ function applyMaintenanceState(nextState = null) {
   if (nextState && typeof nextState === "object") {
     maintenanceState = {
       enabled: nextState.enabled !== undefined ? Boolean(nextState.enabled) : maintenanceState.enabled,
+      title:
+        nextState.title !== undefined && String(nextState.title).trim() !== ""
+          ? String(nextState.title).trim()
+          : (maintenanceState.title || DEFAULT_MAINTENANCE_TITLE),
       message:
         nextState.message !== undefined && String(nextState.message).trim() !== ""
           ? String(nextState.message).trim()
@@ -1985,17 +2077,22 @@ function applyMaintenanceState(nextState = null) {
   }
 
   const overlay = document.getElementById("maintenance-overlay");
+  const titleEl = document.getElementById("maint-title");
   const msgEl = document.getElementById("maint-message-text");
   const quickDisableBtn = document.getElementById("btn-maint-disable-quick");
   const adminBox = document.getElementById("maintenance-admin-box");
   const adminBadge = document.getElementById("maint-admin-badge");
   const toggleBtn = document.getElementById("btn-toggle-maintenance");
+  const titleInput = document.getElementById("maintenance-custom-title");
   const msgInput = document.getElementById("maintenance-custom-message");
   const lastUpdatedEl = document.getElementById("maint-last-updated-text");
 
   const isAdmin = isAdminUser();
   const shouldShowOverlay = Boolean(maintenanceState.enabled) && !isAdmin;
 
+  if (titleEl) {
+    titleEl.textContent = maintenanceState.title || DEFAULT_MAINTENANCE_TITLE;
+  }
   if (msgEl) {
     msgEl.textContent = maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE;
   }
@@ -2011,6 +2108,9 @@ function applyMaintenanceState(nextState = null) {
     adminBox.classList.toggle("is-active", Boolean(maintenanceState.enabled));
   }
 
+  if (titleInput && document.activeElement !== titleInput && !titleInput.value) {
+    titleInput.value = maintenanceState.title || DEFAULT_MAINTENANCE_TITLE;
+  }
   if (msgInput && document.activeElement !== msgInput && !msgInput.value) {
     msgInput.value = maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE;
   }
@@ -2043,6 +2143,10 @@ function applyMaintenanceState(nextState = null) {
 
 async function syncMaintenanceWithBackend(action, extra = {}) {
   const nowStr = getNowTimeHMS();
+  const customTitle =
+    (document.getElementById("maintenance-custom-title")?.value || "").trim() ||
+    maintenanceState.title ||
+    DEFAULT_MAINTENANCE_TITLE;
   const customMsg =
     (document.getElementById("maintenance-custom-message")?.value || "").trim() ||
     maintenanceState.message ||
@@ -2055,6 +2159,7 @@ async function syncMaintenanceWithBackend(action, extra = {}) {
 
   maintenanceState = {
     enabled: nextEnabled,
+    title: customTitle,
     message: customMsg,
     updatedAt: nowStr
   };
@@ -2069,6 +2174,7 @@ async function syncMaintenanceWithBackend(action, extra = {}) {
     const res = await postApi({
       action: "setMaintenance",
       enabled: maintenanceState.enabled,
+      title: maintenanceState.title,
       message: maintenanceState.message,
       updatedAt: nowStr,
       username: currentUser?.username || ""
@@ -2116,7 +2222,9 @@ async function saveMaintenanceMessageOnly() {
     notify("⛔ Chỉ Admin mới có quyền chỉnh sửa nội dung bảo trì.");
     return;
   }
+  const titleInput = document.getElementById("maintenance-custom-title");
   const msgInput = document.getElementById("maintenance-custom-message");
+  const typedTitle = (titleInput?.value || "").trim() || DEFAULT_MAINTENANCE_TITLE;
   const typedMsg = (msgInput?.value || "").trim();
   if (!typedMsg) {
     notify("⛔ Nội dung thông báo bảo trì không được để trống.");
@@ -2124,9 +2232,28 @@ async function saveMaintenanceMessageOnly() {
     return;
   }
 
+  maintenanceState.title = typedTitle;
   maintenanceState.message = typedMsg;
   await syncMaintenanceWithBackend("updateMaintenanceMessage", { enabled: maintenanceState.enabled });
-  notify("Đã lưu nội dung thông báo bảo trì.");
+  notify("Đã lưu tiêu đề và nội dung thông báo bảo trì.");
+}
+
+function closeMaintenanceToLogin() {
+  const overlay = document.getElementById("maintenance-overlay");
+  if (overlay) overlay.classList.add("hidden");
+  stopQrScanner();
+  closeStudentDetailModal();
+  closeNoticePopup();
+  try {
+    localStorage.removeItem("tanthanh_user");
+    sessionStorage.removeItem("tanthanh_user");
+  } catch (_) {}
+  currentUser = null;
+  noticesData = [];
+  shownNoticePopupKeys.clear();
+  resetLoginForms();
+  document.getElementById("dashboard-screen")?.classList.add("hidden");
+  document.getElementById("login-screen")?.classList.remove("hidden");
 }
 
 async function disableMaintenanceFromOverlay() {
@@ -2235,3 +2362,245 @@ async function handleRefreshNotices() {
     showToast("Không thể làm mới thông báo lúc này.", "error");
   }
 }
+
+// ================= ĐỔI THÔNG TIN TÀI KHOẢN (ADMIN / DIEMDANH / GIAOLYVIEN) =================
+function canEditAccountProfile() {
+  const role = getRoleNormalized().replace(/\s+/g, "");
+  return ["admin", "diemdanh", "giaolyvien", "giáo lý viên", "điểm danh"].includes(getRoleNormalized())
+    || role === "admin" || role === "diemdanh" || role === "giaolyvien";
+}
+
+function syncAccountNameTrigger() {
+  const nameEl = document.getElementById("display-name");
+  if (!nameEl) return;
+  const allowed = canEditAccountProfile();
+  nameEl.classList.toggle("profile-name-editable", allowed);
+  nameEl.title = allowed ? "Bấm để đổi Email (tên đăng nhập), Họ tên, Mật khẩu, Email nhận OTP" : "";
+  nameEl.onclick = allowed ? openAccountModal : null;
+}
+
+function openAccountModal() {
+  if (!canEditAccountProfile()) return;
+  const emailEl = document.getElementById("acc-email");
+  const hotenEl = document.getElementById("acc-hoten");
+  const otpEmailEl = document.getElementById("acc-otp-email");
+  const pwEl = document.getElementById("acc-matkhau");
+
+  const currentLoginEmail = currentUser?.username || "";
+  const currentOtpEmail = currentUser?.otpEmail || currentUser?.email || "";
+  const currentPassword = currentUser?.matKhau || pendingLoginCreds?.password || "";
+
+  if (emailEl) emailEl.value = currentLoginEmail;
+  if (hotenEl) hotenEl.value = currentUser?.hoTen || "";
+  if (otpEmailEl) otpEmailEl.value = currentOtpEmail;
+  if (pwEl) pwEl.value = currentPassword;
+
+  document.getElementById("account-modal")?.classList.remove("hidden");
+}
+
+function closeAccountModal(e) {
+  const modal = document.getElementById("account-modal");
+  if (!modal) return;
+  if (e && e.target !== modal) return;
+  modal.classList.add("hidden");
+}
+
+async function handleUpdateAccountProfile(e) {
+  e.preventDefault();
+  if (!canEditAccountProfile() || !isApiConfigured()) {
+    notify("⛔ Bạn không có quyền thực hiện thao tác này.");
+    return;
+  }
+
+  const emailLogin = (document.getElementById("acc-email")?.value || "").trim();
+  const hoTen = (document.getElementById("acc-hoten")?.value || "").trim();
+  const otpEmail = (document.getElementById("acc-otp-email")?.value || "").trim();
+  const matKhau = (document.getElementById("acc-matkhau")?.value || "").trim();
+  const btn = document.getElementById("btn-save-account");
+
+  if (!emailLogin || !hoTen || !otpEmail) {
+    notify("⛔ Vui lòng nhập đầy đủ Email (tên đăng nhập), Họ tên và Email nhận mã OTP.");
+    return;
+  }
+
+  if (btn) {
+    btn.disabled = true;
+    btn.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i><span>Đang lưu...</span>';
+  }
+
+  try {
+    const data = await postApi({
+      action: "updateAccountProfile",
+      username: currentUser.username || "",
+      newUsername: emailLogin,
+      hoTen,
+      email: otpEmail,
+      otpEmail,
+      matKhau
+    });
+
+    if (data.status === "success" && data.user) {
+      currentUser = {
+        ...currentUser,
+        ...data.user,
+        matKhau: matKhau || currentUser.matKhau || ""
+      };
+      try {
+        if (localStorage.getItem("tanthanh_user")) {
+          localStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+        }
+        if (sessionStorage.getItem("tanthanh_user")) {
+          sessionStorage.setItem("tanthanh_user", JSON.stringify(currentUser));
+        }
+      } catch (_) {}
+
+      const nameEl = document.getElementById("display-name");
+      if (nameEl) nameEl.textContent = currentUser.hoTen || "Người dùng";
+      syncAccountNameTrigger();
+      closeAccountModal();
+      notify("Đã cập nhật thông tin tài khoản thành công!");
+    } else {
+      notify(data.message || "Cập nhật tài khoản thất bại.");
+    }
+  } catch (_) {
+    notify("Lỗi kết nối khi cập nhật tài khoản.");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.innerHTML = '<i class="fa-solid fa-floppy-disk"></i> Lưu thay đổi';
+    }
+  }
+}
+
+(function bindAccountProfileClickRobust() {
+  function tryOpenFromTarget(target) {
+    if (!target) return false;
+    const nameEl = target.closest && target.closest("#display-name");
+    if (!nameEl) return false;
+    if (typeof openAccountModal === "function") {
+      openAccountModal();
+      return true;
+    }
+    return false;
+  }
+
+  document.addEventListener("click", (e) => {
+    if (tryOpenFromTarget(e.target)) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+
+  document.addEventListener("submit", (e) => {
+    if (e.target && e.target.id === "account-form" && typeof handleUpdateAccountProfile === "function") {
+      handleUpdateAccountProfile(e);
+    }
+  }, true);
+})();
+
+(function ensureAccountModalGlobal() {
+  const _origOpen = typeof openAccountModal === "function" ? openAccountModal : null;
+  window.openAccountModal = function() {
+    if (_origOpen) {
+      try { _origOpen(); } catch (_) {}
+    }
+    const modal = document.getElementById("account-modal");
+    if (!modal) return;
+    const emailEl = document.getElementById("acc-email");
+    const hotenEl = document.getElementById("acc-hoten");
+    const otpEmailEl = document.getElementById("acc-otp-email");
+    const pwEl = document.getElementById("acc-matkhau");
+    if (emailEl && !emailEl.value) emailEl.value = currentUser?.username || "";
+    if (hotenEl && !hotenEl.value) hotenEl.value = currentUser?.hoTen || "";
+    if (otpEmailEl && !otpEmailEl.value) otpEmailEl.value = currentUser?.otpEmail || currentUser?.email || "";
+    if (pwEl) pwEl.value = "";
+    modal.classList.remove("hidden");
+  };
+  window.closeAccountModal = function(e) {
+    const modal = document.getElementById("account-modal");
+    if (!modal) return;
+    if (e && e.target !== modal) return;
+    modal.classList.add("hidden");
+  };
+})();
+
+(function upgradeAccountModalUX() {
+  let closingTimer = null;
+
+  function resetEyeToggle() {
+    const pwInput = document.getElementById("acc-matkhau");
+    const eyeIcon = document.getElementById("acc-eye-icon");
+    if (pwInput) pwInput.type = "password";
+    if (eyeIcon) {
+      eyeIcon.classList.add("fa-eye");
+      eyeIcon.classList.remove("fa-eye-slash");
+    }
+  }
+
+  window.openAccountModal = function() {
+    if (typeof canEditAccountProfile === "function" && !canEditAccountProfile()) return;
+    const modal = document.getElementById("account-modal");
+    if (!modal) return;
+    if (closingTimer) {
+      clearTimeout(closingTimer);
+      closingTimer = null;
+    }
+    const emailEl = document.getElementById("acc-email");
+    const hotenEl = document.getElementById("acc-hoten");
+    const otpEmailEl = document.getElementById("acc-otp-email");
+    const pwEl = document.getElementById("acc-matkhau");
+
+    if (emailEl) {
+      emailEl.type = "text";
+      emailEl.value = currentUser?.username || "";
+    }
+    if (hotenEl) hotenEl.value = currentUser?.hoTen || "";
+    if (otpEmailEl) otpEmailEl.value = currentUser?.otpEmail || currentUser?.email || "";
+    if (pwEl) pwEl.value = currentUser?.matKhau || pendingLoginCreds?.password || "";
+    resetEyeToggle();
+
+    modal.classList.remove("closing");
+    modal.classList.remove("hidden");
+  };
+
+  window.closeAccountModal = function(e) {
+    const modal = document.getElementById("account-modal");
+    if (!modal || modal.classList.contains("hidden")) return;
+    if (e && e.target !== modal) return;
+    modal.classList.add("closing");
+    if (closingTimer) clearTimeout(closingTimer);
+    closingTimer = setTimeout(() => {
+      modal.classList.add("hidden");
+      modal.classList.remove("closing");
+      closingTimer = null;
+    }, 185);
+  };
+
+  document.addEventListener("click", (e) => {
+    const toggleBtn = e.target && e.target.closest && e.target.closest("#btn-toggle-acc-password");
+    if (!toggleBtn) return;
+    e.preventDefault();
+    const pwInput = document.getElementById("acc-matkhau");
+    const eyeIcon = document.getElementById("acc-eye-icon");
+    if (!pwInput) return;
+    const show = pwInput.type === "password";
+    pwInput.type = show ? "text" : "password";
+    if (eyeIcon) {
+      eyeIcon.classList.toggle("fa-eye", !show);
+      eyeIcon.classList.toggle("fa-eye-slash", show);
+    }
+  }, true);
+})();
+
+(function polishAccountModalOpenV7() {
+  const prevOpen = window.openAccountModal;
+  window.openAccountModal = function() {
+    if (typeof prevOpen === "function") prevOpen();
+    const pwEl = document.getElementById("acc-matkhau");
+    if (pwEl && !currentUser?.matKhau && !pendingLoginCreds?.password) {
+      pwEl.value = "";
+    }
+    const emailEl = document.getElementById("acc-email");
+    if (emailEl) emailEl.type = "text";
+  };
+})();

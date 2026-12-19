@@ -19,11 +19,12 @@
     /* Áp dụng sớm giao diện theo mùa đã lưu để không bị nháy màu khi tải trang */
     try {
       var __t = localStorage.getItem("tanthanh_theme_v1");
-      if (__t === "tet" || __t === "noel") document.documentElement.setAttribute("data-theme", __t);
+      if (__t === "tet" || __t === "noel" || __t === "advent" || __t === "lent" || __t === "easter") document.documentElement.setAttribute("data-theme", __t);
     } catch (e) {}
   </script>
   <script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 </head>
 <body>
 
@@ -206,7 +207,6 @@
           <button type="button" id="avatar-btn" class="profile-avatar" aria-label="Ảnh đại diện">
             <i class="fa-regular fa-user" id="avatar-icon"></i>
             <img id="avatar-img" class="hidden" alt="Ảnh đại diện" />
-            <span id="avatar-badge" class="avatar-badge hidden"><i class="fa-solid fa-camera"></i></span>
           </button>
           <div class="profile-meta">
             <strong id="display-name">Quản trị viên</strong>
@@ -505,8 +505,16 @@
               </div>
             </div>
             <div class="field">
-              <label for="notice-content">Nội dung thông báo</label>
-              <textarea id="notice-content" class="control notice-textarea" rows="3" placeholder="Nhập nội dung chi tiết..." required></textarea>
+              <label id="notice-content-label">Nội dung thông báo</label>
+              <div class="rte" data-rte>
+                <div class="rte-toolbar" role="toolbar" aria-label="Định dạng chữ">
+                <button type="button" class="rte-btn" data-rte-cmd="bold" title="In đậm (Ctrl+B)" aria-label="In đậm"><i class="fa-solid fa-bold"></i></button>
+                <button type="button" class="rte-btn" data-rte-cmd="italic" title="In nghiêng (Ctrl+I)" aria-label="In nghiêng"><i class="fa-solid fa-italic"></i></button>
+                <button type="button" class="rte-btn" data-rte-cmd="underline" title="Gạch dưới (Ctrl+U)" aria-label="Gạch dưới"><i class="fa-solid fa-underline"></i></button>
+                <span class="rte-hint">Bôi đen chữ cần định dạng rồi bấm nút</span>
+              </div>
+                <div id="notice-content" class="control notice-textarea rte-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="notice-content-label" data-placeholder="Nhập nội dung chi tiết..."></div>
+              </div>
             </div>
             <div class="notice-form-actions">
               <button type="submit" id="btn-post-notice" class="btn-grad">
@@ -532,8 +540,16 @@
           <input type="text" id="maintenance-custom-title" class="control notice-control" placeholder="VD: Hệ thống đang bảo trì" />
         </div>
         <div class="field">
-          <label for="maintenance-custom-message">Nội dung thông báo bảo trì hiển thị cho người dùng</label>
-          <textarea id="maintenance-custom-message" class="control notice-textarea" rows="2" placeholder="VD: Hệ thống đang cập nhật bảng điểm cuối kỳ, dự kiến mở lại lúc 20:00 hôm nay..."></textarea>
+          <label id="maintenance-custom-message-label">Nội dung thông báo bảo trì hiển thị cho người dùng</label>
+          <div class="rte" data-rte>
+            <div class="rte-toolbar" role="toolbar" aria-label="Định dạng chữ">
+                <button type="button" class="rte-btn" data-rte-cmd="bold" title="In đậm (Ctrl+B)" aria-label="In đậm"><i class="fa-solid fa-bold"></i></button>
+                <button type="button" class="rte-btn" data-rte-cmd="italic" title="In nghiêng (Ctrl+I)" aria-label="In nghiêng"><i class="fa-solid fa-italic"></i></button>
+                <button type="button" class="rte-btn" data-rte-cmd="underline" title="Gạch dưới (Ctrl+U)" aria-label="Gạch dưới"><i class="fa-solid fa-underline"></i></button>
+                <span class="rte-hint">Bôi đen chữ cần định dạng rồi bấm nút</span>
+              </div>
+            <div id="maintenance-custom-message" class="control notice-textarea rte-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-labelledby="maintenance-custom-message-label" data-placeholder="VD: Hệ thống đang cập nhật bảng điểm cuối kỳ, dự kiến mở lại lúc 20:00 hôm nay..."></div>
+          </div>
         </div>
         <div class="maintenance-admin-footer">
           <span id="maint-last-updated-text" class="maint-meta-hint">Chưa có thay đổi trạng thái bảo trì</span>
@@ -574,6 +590,24 @@
             <span class="theme-swatch sw-noel">🎄</span>
             <strong>Giáng sinh</strong>
             <small>Tuyết rơi &amp; màu xanh thông, đỏ</small>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="advent">
+            <span class="theme-check"><i class="fa-solid fa-check"></i></span>
+            <span class="theme-swatch sw-advent">🕯️</span>
+            <strong>Mùa Vọng</strong>
+            <small>Màu tím phụng vụ, ánh sáng &amp; cánh hoa tím nhẹ nhàng</small>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="lent">
+            <span class="theme-check"><i class="fa-solid fa-check"></i></span>
+            <span class="theme-swatch sw-lent">✝️</span>
+            <strong>Mùa Chay</strong>
+            <small>Tím sám hối, hạt tro &amp; hạt tím rơi chậm trầm lắng</small>
+          </button>
+          <button type="button" class="theme-option" data-theme-choice="easter">
+            <span class="theme-check"><i class="fa-solid fa-check"></i></span>
+            <span class="theme-swatch sw-easter">🌷</span>
+            <strong>Mùa Phục Sinh</strong>
+            <small>Trắng - vàng kim, cánh hoa huệ &amp; ánh sáng rạng rỡ</small>
           </button>
         </div>
       </div>
@@ -663,8 +697,8 @@
               </div>
             </div>
             <div class="toolbar-btns">
-              <button type="button" id="btn-toggle-accs-pw" class="btn-outline">
-                <i class="fa-solid fa-eye-slash"></i> <span>Ẩn mật khẩu</span>
+              <button type="button" id="btn-print-cards" class="btn-outline" onclick="openPrintCardsModal()">
+                <i class="fa-solid fa-id-card"></i> <span>In thẻ điểm danh</span>
               </button>
               <button type="button" id="btn-refresh-accounts" class="btn-outline" onclick="loadAccounts(true)">
                 <i id="icon-refresh-accounts" class="fa-solid fa-rotate-right"></i> Làm mới
@@ -724,29 +758,6 @@
     </div>
   </div>
 
-  <!-- HỘP ĐỔI ẢNH ĐẠI DIỆN -->
-  <div id="avatar-modal" class="avatar-modal hidden" onclick="closeAvatarModal(event)">
-    <div class="avatar-modal-card anim-pop" onclick="event.stopPropagation()">
-      <button type="button" class="qr-close-btn" onclick="closeAvatarModal()" aria-label="Đóng">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-      <h3>Ảnh đại diện</h3>
-      <p>Chọn một tấm ảnh rõ mặt để mọi người dễ nhận ra bạn.</p>
-      <div class="avatar-preview">
-        <i class="fa-regular fa-user"></i>
-        <img id="avatar-preview-img" class="hidden" alt="" />
-      </div>
-      <div class="avatar-actions">
-        <button type="button" class="btn-grad" onclick="pickAvatarFile()">
-          <i class="fa-solid fa-image"></i> Chọn ảnh mới
-        </button>
-        <button type="button" id="btn-remove-avatar" class="btn-ghost hidden" onclick="removeAvatar()">
-          <i class="fa-regular fa-trash-can"></i> Gỡ ảnh
-        </button>
-      </div>
-      <div class="avatar-note">Ảnh được tự thu nhỏ và lưu trên trình duyệt này.</div>
-    </div>
-  </div>
   <input type="file" id="avatar-input" accept="image/*" hidden />
 
   <!-- MODAL POPUP THÔNG BÁO MỚI (CHO NGƯỜI DÙNG, TRỪ ADMIN) -->
@@ -785,7 +796,12 @@
           </div>
           <div class="aam-field">
             <label for="aam-password">Mật khẩu</label>
-            <input id="aam-password" type="text" class="control plain-input" required />
+            <div class="aam-pw-wrap">
+              <input id="aam-password" type="password" class="control plain-input" autocomplete="new-password" required />
+              <button type="button" id="aam-pw-eye" class="aam-pw-eye" aria-label="Hiện hoặc ẩn mật khẩu" title="Hiện/ẩn mật khẩu">
+                <i class="fa-regular fa-eye"></i>
+              </button>
+            </div>
           </div>
           <div class="aam-field">
             <label for="aam-hoten">Họ tên</label>
@@ -820,6 +836,66 @@
           </button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- MODAL IN THẺ ĐIỂM DANH (CHỈ ADMIN) -->
+  <div id="print-cards-modal" class="aam-backdrop hidden" onclick="closePrintCardsModal(event)">
+    <div class="aam-dialog pc-dialog anim-pop" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="pc-title">
+      <div class="aam-head">
+        <div>
+          <h3 id="pc-title"><i class="fa-solid fa-id-card"></i> In thẻ điểm danh</h3>
+          <p>Chọn các em cần in thẻ &middot; Khổ thẻ <b id="pc-size-label">54mm &times; 86mm</b> &middot; Xuất ra file PDF</p>
+        </div>
+        <button type="button" class="qr-close-btn aam-close" onclick="closePrintCardsModal()" aria-label="Đóng">
+          <i class="fa-solid fa-xmark"></i>
+        </button>
+      </div>
+      <div class="pc-body">
+        <div class="pc-size-row" role="radiogroup" aria-label="Chọn size thẻ">
+          <span class="pc-size-title"><i class="fa-solid fa-ruler-combined"></i> Chọn size thẻ</span>
+          <div class="pc-size-options">
+            <label class="pc-size-opt">
+              <input type="radio" name="pc-size" value="portrait" checked />
+              <span class="pc-size-card">
+                <span class="pc-size-shape portrait"></span>
+                <span class="pc-size-text"><strong>Thẻ dọc</strong><small>54mm &times; 86mm</small></span>
+              </span>
+            </label>
+            <label class="pc-size-opt">
+              <input type="radio" name="pc-size" value="landscape" />
+              <span class="pc-size-card">
+                <span class="pc-size-shape landscape"></span>
+                <span class="pc-size-text"><strong>Thẻ ngang</strong><small>85mm &times; 54mm</small></span>
+              </span>
+            </label>
+          </div>
+        </div>
+        <div class="pc-filters">
+          <div>
+            <label for="pc-filter-class">Lớp</label>
+            <select id="pc-filter-class" class="control"></select>
+          </div>
+          <div class="pc-search">
+            <label for="pc-search">Tìm kiếm</label>
+            <input type="search" id="pc-search" class="control plain-input" placeholder="Tên hoặc mã học sinh..." />
+          </div>
+          <div class="pc-quick">
+            <button type="button" class="btn-outline" id="pc-select-all"><i class="fa-solid fa-check-double"></i> Chọn tất cả</button>
+            <button type="button" class="btn-outline" id="pc-clear-all"><i class="fa-regular fa-square"></i> Bỏ chọn</button>
+          </div>
+        </div>
+        <div id="pc-list" class="pc-list"></div>
+      </div>
+      <div class="pc-footer">
+        <span id="pc-count" class="pc-count">Đã chọn 0 em</span>
+        <div class="toolbar-btns">
+          <button type="button" class="btn-outline" onclick="closePrintCardsModal()">Hủy</button>
+          <button type="button" id="btn-export-cards" class="btn-grad" onclick="exportAttendanceCardsPdf()">
+            <i class="fa-solid fa-file-pdf"></i> <span>Xuất PDF</span>
+          </button>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -860,6 +936,21 @@
     </div>
 
     <form id="account-form" class="acc-body" onsubmit="handleUpdateAccountProfile(event)">
+      <div class="acc-avatar-row" id="acc-avatar-row">
+        <div class="acc-avatar-preview">
+          <i class="fa-regular fa-user" id="acc-avatar-icon"></i>
+          <img id="acc-avatar-img" class="hidden" alt="Ảnh đại diện" />
+        </div>
+        <div class="acc-avatar-info">
+          <strong>Ảnh đại diện</strong>
+          <span>Ảnh được tự thu nhỏ &amp; lưu trên trình duyệt này.</span>
+          <div class="acc-avatar-actions">
+            <button type="button" class="acc-avatar-btn" onclick="pickAvatarFile()"><i class="fa-solid fa-image"></i> Đổi ảnh</button>
+            <button type="button" id="btn-remove-avatar" class="acc-avatar-btn danger hidden" onclick="removeAvatar()"><i class="fa-regular fa-trash-can"></i> Gỡ ảnh</button>
+          </div>
+        </div>
+      </div>
+
       <div class="acc-field">
         <div class="acc-label-row">
           <label for="acc-email">Tên đăng nhập</label>

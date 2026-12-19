@@ -1,5 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwRmvqYNBE68D9x4r1tm5HbQA34TlXxzzBXgfsrFaKXHJsOobUN_U8DAW9SKQ7xGKwXGw/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwf3ycurJNPyANEhDi4rPB5o8MJ4VwCTXb-msyMe6kjSWOogRGrD5KyoPUBI0qmU-xnPA/exec";
 let currentUser = null;
 let pendingOtpToken = "";
 let pendingLoginCreds = null;
@@ -78,11 +78,42 @@ function canEditAvatar() {
   return Boolean(currentUser && currentUser.username);
 }
 
+function prefersReducedMotion() {
+  try {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  } catch (_) {
+    return false;
+  }
+}
+
+// Hiệu ứng đếm số mượt (easeOutCubic). Số đếm tiếp từ giá trị đang hiển thị, không nhảy về 0.
 function animateNumber(target, endVal, duration = 800, formatter = null) {
   const el = typeof target === "string" ? document.getElementById(target) : target;
   if (!el) return;
   const num = Number(endVal) || 0;
-  el.textContent = formatter ? formatter(num) : String(num);
+  const fmt = formatter || (n => String(n));
+  const prev = Number(el.dataset.animVal);
+  const from = Number.isFinite(prev) ? prev : 0;
+  el.dataset.animVal = String(num);
+
+  if (el._numRaf) {
+    cancelAnimationFrame(el._numRaf);
+    el._numRaf = 0;
+  }
+  if (prefersReducedMotion() || document.hidden || from === num) {
+    el.textContent = fmt(num);
+    return;
+  }
+
+  const t0 = performance.now();
+  const step = (now) => {
+    const p = Math.min(1, (now - t0) / duration);
+    const eased = 1 - Math.pow(1 - p, 3);
+    el.textContent = fmt(Math.round(from + (num - from) * eased));
+    if (p < 1) el._numRaf = requestAnimationFrame(step);
+    else el._numRaf = 0;
+  };
+  el._numRaf = requestAnimationFrame(step);
 }
 
 function setRing(done, total) {
@@ -94,7 +125,7 @@ function setRing(done, total) {
     fg.style.strokeDashoffset = String(circumference * (1 - ratio));
   }
   if (pctEl) {
-    pctEl.textContent = `${Math.round(ratio * 100)}%`;
+    animateNumber(pctEl, Math.round(ratio * 100), 1100, n => `${n}%`);
   }
 }
 
@@ -209,46 +240,34 @@ function getSavedAvatar() {
 }
 
 function applyAvatar(dataUrl) {
-  const img = document.getElementById("avatar-img");
-  const icon = document.getElementById("avatar-icon");
-  const prev = document.getElementById("avatar-preview-img");
-  const removeBtn = document.getElementById("btn-remove-avatar");
   const has = !!dataUrl;
-
-  if (img) {
-    if (has) img.src = dataUrl; else img.removeAttribute("src");
-    img.classList.toggle("hidden", !has);
-  }
-  if (icon) icon.classList.toggle("hidden", has);
-  if (prev) {
-    if (has) prev.src = dataUrl; else prev.removeAttribute("src");
-    prev.classList.toggle("hidden", !has);
-  }
-  if (removeBtn) removeBtn.classList.toggle("hidden", !has);
+  // [ảnh, biểu tượng thay thế] ở thanh trên cùng và trong hộp "Đổi thông tin tài khoản"
+  [["avatar-img", "avatar-icon"], ["acc-avatar-img", "acc-avatar-icon"]].forEach(([imgId, iconId]) => {
+    const img = document.getElementById(imgId);
+    const icon = document.getElementById(iconId);
+    if (img) {
+      if (has) img.src = dataUrl; else img.removeAttribute("src");
+      img.classList.toggle("hidden", !has);
+      if (has) {
+        img.style.animation = "none";
+        void img.offsetWidth;
+        img.style.animation = "";
+      }
+    }
+    if (icon) icon.classList.toggle("hidden", has);
+  });
+  document.getElementById("btn-remove-avatar")?.classList.toggle("hidden", !has);
 }
 
+// Ảnh đại diện ở thanh trên chỉ để hiển thị (không còn icon camera).
+// Muốn đổi ảnh: bấm vào TÊN ở góc phải -> mục "Ảnh đại diện" trong hộp đổi thông tin tài khoản.
 function setupAvatar() {
   const btn = document.getElementById("avatar-btn");
-  const badge = document.getElementById("avatar-badge");
   if (!btn) return;
-  const editable = canEditAvatar();
-  btn.classList.toggle("editable", editable);
-  btn.title = editable ? "Đổi ảnh đại diện" : "";
-  btn.tabIndex = editable ? 0 : -1;
-  if (badge) badge.classList.toggle("hidden", !editable);
-  applyAvatar(editable ? getSavedAvatar() : "");
-}
-
-function openAvatarModal() {
-  if (!canEditAvatar()) return;
-  document.getElementById("avatar-modal")?.classList.remove("hidden");
-}
-
-function closeAvatarModal(e) {
-  const modal = document.getElementById("avatar-modal");
-  if (!modal) return;
-  if (e && e.target !== modal) return;
-  modal.classList.add("hidden");
+  btn.classList.remove("editable");
+  btn.removeAttribute("title");
+  btn.tabIndex = -1;
+  applyAvatar(canEditAvatar() ? getSavedAvatar() : "");
 }
 
 function pickAvatarFile() {
@@ -296,7 +315,6 @@ async function handleAvatarFile(file) {
     localStorage.setItem(avatarStorageKey(), dataUrl);
     applyAvatar(dataUrl);
     notify("Đã cập nhật ảnh đại diện!");
-    closeAvatarModal();
   } catch (_) {
     notify("⛔ Không lưu được ảnh. Thử một ảnh khác hoặc kiểm tra trình duyệt có chặn lưu dữ liệu không.");
   }
@@ -306,10 +324,8 @@ function removeAvatar() {
   try { localStorage.removeItem(avatarStorageKey()); } catch (_) {}
   applyAvatar("");
   notify("Đã gỡ ảnh đại diện.");
-  closeAvatarModal();
 }
 
-document.getElementById("avatar-btn")?.addEventListener("click", openAvatarModal);
 document.getElementById("avatar-input")?.addEventListener("change", (e) => {
   const file = e.target.files && e.target.files[0];
   e.target.value = "";
@@ -815,6 +831,38 @@ function openDashboard() {
   loadDataByDate(getTodayStr());
 }
 
+// Đổi tab có hiệu ứng: tab cũ mờ dần & trượt đi (tab-leaving) rồi tab mới trượt vào (anim-tab).
+let tabSwapTimer = null;
+let tabEnterTimer = null;
+function showTabPanel(activePanel) {
+  const panels = Array.from(document.querySelectorAll(".tab-panel"));
+  clearTimeout(tabSwapTimer);
+
+  const enter = () => {
+    panels.forEach(p => {
+      p.classList.add("hidden");
+      p.classList.remove("anim-tab", "tab-leaving", "tab-entering");
+    });
+    if (!activePanel) return;
+    activePanel.classList.remove("hidden");
+    void activePanel.offsetWidth;
+    activePanel.classList.add("anim-tab", "tab-entering");
+    clearTimeout(tabEnterTimer);
+    tabEnterTimer = setTimeout(() => activePanel.classList.remove("tab-entering"), 1300);
+  };
+
+  const leaving = panels.filter(p => p !== activePanel && !p.classList.contains("hidden"));
+  if (!leaving.length || prefersReducedMotion()) {
+    enter();
+    return;
+  }
+  leaving.forEach(p => {
+    p.classList.remove("anim-tab", "tab-entering");
+    p.classList.add("tab-leaving");
+  });
+  tabSwapTimer = setTimeout(enter, 200);
+}
+
 function switchTab(tabName) {
   if ((tabName === "history" || tabName === "accounts") && !isAdminUser()) {
     tabName = "overview";
@@ -830,17 +878,7 @@ function switchTab(tabName) {
     btn.classList.toggle("active", btn.getAttribute("data-tab") === tabName);
   });
 
-  document.querySelectorAll(".tab-panel").forEach(panel => {
-    panel.classList.add("hidden");
-    panel.classList.remove("anim-tab");
-  });
-
-  const activePanel = document.getElementById(`tab-${tabName}`);
-  if (activePanel) {
-    activePanel.classList.remove("hidden");
-    void activePanel.offsetWidth;
-    activePanel.classList.add("anim-tab");
-  }
+  showTabPanel(document.getElementById(`tab-${tabName}`));
 
   const titles = {
     overview: "Bảng điều khiển giáo lý",
@@ -1127,7 +1165,7 @@ function renderNoticesList() {
             </div>
           </div>
           <h4>${safeTitle}</h4>
-          <p>${escapeHtml(n.noiDung || "").replace(/\n/g, "<br/>")}</p>
+          <p>${renderRichText(n.noiDung)}</p>
           <div class="notice-footer">
             <span><i class="fa-regular fa-user"></i> ${escapeHtml(n.nguoiDang || "Ban Giáo Lý")}</span>
           </div>
@@ -1236,7 +1274,7 @@ async function handleCreateNotice(e) {
   const tieuDe = titleInput?.value.trim() || "";
   const doiTuong = targetInput?.value || "ALL";
   const uuTien = priorityInput?.value || "Thuong";
-  const noiDung = contentInput?.value.trim() || "";
+  const noiDung = rteGet("notice-content");
 
   if (!tieuDe || !noiDung) {
     notify("⛔ Vui lòng nhập đầy đủ tiêu đề và nội dung thông báo.");
@@ -1261,7 +1299,7 @@ async function handleCreateNotice(e) {
 
     if (data.status === "success") {
       if (titleInput) titleInput.value = "";
-      if (contentInput) contentInput.value = "";
+      rteSet("notice-content", "");
       if (Array.isArray(data.notices)) {
         noticesData = data.notices;
         renderNoticesList();
@@ -2111,7 +2149,7 @@ function applyMaintenanceState(nextState = null) {
     titleEl.textContent = maintenanceState.title || DEFAULT_MAINTENANCE_TITLE;
   }
   if (msgEl) {
-    msgEl.textContent = maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE;
+    msgEl.innerHTML = renderRichText(maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE);
   }
   if (overlay) {
     overlay.classList.toggle("hidden", !shouldShowOverlay);
@@ -2128,8 +2166,8 @@ function applyMaintenanceState(nextState = null) {
   if (titleInput && document.activeElement !== titleInput && !titleInput.value) {
     titleInput.value = maintenanceState.title || DEFAULT_MAINTENANCE_TITLE;
   }
-  if (msgInput && document.activeElement !== msgInput && !msgInput.value) {
-    msgInput.value = maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE;
+  if (msgInput && document.activeElement !== msgInput && !rteGet("maintenance-custom-message")) {
+    rteSet("maintenance-custom-message", maintenanceState.message || DEFAULT_MAINTENANCE_MESSAGE);
   }
 
   if (adminBadge) {
@@ -2165,7 +2203,7 @@ async function syncMaintenanceWithBackend(action, extra = {}) {
     maintenanceState.title ||
     DEFAULT_MAINTENANCE_TITLE;
   const customMsg =
-    (document.getElementById("maintenance-custom-message")?.value || "").trim() ||
+    rteGet("maintenance-custom-message") ||
     maintenanceState.message ||
     DEFAULT_MAINTENANCE_MESSAGE;
 
@@ -2211,7 +2249,7 @@ async function toggleMaintenanceMode() {
     return;
   }
   const msgInput = document.getElementById("maintenance-custom-message");
-  const typedMsg = (msgInput?.value || "").trim();
+  const typedMsg = rteGet("maintenance-custom-message");
   if (!typedMsg && !maintenanceState.enabled) {
     notify("⛔ Vui lòng nhập nội dung thông báo bảo trì trước khi bật.");
     msgInput?.focus();
@@ -2242,7 +2280,7 @@ async function saveMaintenanceMessageOnly() {
   const titleInput = document.getElementById("maintenance-custom-title");
   const msgInput = document.getElementById("maintenance-custom-message");
   const typedTitle = (titleInput?.value || "").trim() || DEFAULT_MAINTENANCE_TITLE;
-  const typedMsg = (msgInput?.value || "").trim();
+  const typedMsg = rteGet("maintenance-custom-message");
   if (!typedMsg) {
     notify("⛔ Nội dung thông báo bảo trì không được để trống.");
     msgInput?.focus();
@@ -2394,7 +2432,7 @@ function syncAccountNameTrigger() {
   const allowed = canEditAccountProfile();
   nameEl.classList.toggle("profile-name-editable", allowed);
   nameEl.title = allowed
-    ? (isParentUser() ? "Bấm để đổi Họ tên, Mật khẩu" : "Bấm để đổi Email (tên đăng nhập), Họ tên, Mật khẩu, Email nhận OTP")
+    ? (isParentUser() ? "Bấm để đổi Ảnh đại diện, Họ tên, Mật khẩu" : "Bấm để đổi Ảnh đại diện, Email (tên đăng nhập), Họ tên, Mật khẩu, Email nhận OTP")
     : "";
   nameEl.onclick = allowed ? openAccountModal : null;
 }
@@ -2929,6 +2967,85 @@ const FX = (function () {
     }
   }
 
+  // ----- Mùa Vọng / Mùa Chay: chấm sáng tím - vàng + cánh hoa tím nhạt -----
+  function drawGlow(g, r, rgb) {
+    const grad = g.createRadialGradient(0, 0, 0, 0, 0, r * 0.95);
+    grad.addColorStop(0, `rgba(${rgb}, 0.95)`);
+    grad.addColorStop(0.35, `rgba(${rgb}, 0.55)`);
+    grad.addColorStop(1, `rgba(${rgb}, 0)`);
+    g.fillStyle = grad;
+    g.beginPath();
+    g.arc(0, 0, r * 0.95, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  function drawSparkle(g, r, fill, edge) {
+    g.fillStyle = fill;
+    g.strokeStyle = edge;
+    g.lineWidth = r * 0.05;
+    g.beginPath();
+    for (let k = 0; k < 8; k++) {
+      const a = (k * Math.PI) / 4 - Math.PI / 2;
+      const rad = k % 2 === 0 ? r * 0.9 : r * 0.24;
+      const x = Math.cos(a) * rad;
+      const y = Math.sin(a) * rad;
+      if (k === 0) g.moveTo(x, y);
+      else g.lineTo(x, y);
+    }
+    g.closePath();
+    g.fill();
+    g.stroke();
+  }
+
+  // ----- Mùa Chay: hạt tro, hạt tím, thánh giá nhỏ, lá khô -----
+  function drawGrain(g, r, inner, outer, edge) {
+    const grad = g.createRadialGradient(-r * 0.15, -r * 0.2, r * 0.05, 0, 0, r * 0.62);
+    grad.addColorStop(0, inner);
+    grad.addColorStop(1, outer);
+    g.fillStyle = grad;
+    g.strokeStyle = edge;
+    g.lineWidth = r * 0.06;
+    g.beginPath();
+    // hạt hơi méo cho tự nhiên, không tròn đều như bi
+    g.ellipse(0, 0, r * 0.56, r * 0.48, 0.5, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+    g.fillStyle = "rgba(255,255,255,0.45)";
+    g.beginPath();
+    g.arc(-r * 0.18, -r * 0.18, r * 0.1, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  function drawCross(g, r, fill, edge) {
+    const a = r * 0.16;
+    const v = r * 0.82;
+    const h = r * 0.5;
+    g.fillStyle = fill;
+    g.strokeStyle = edge;
+    g.lineWidth = r * 0.07;
+    g.lineJoin = "round";
+    g.beginPath();
+    g.moveTo(-a, -v);
+    g.lineTo(a, -v);
+    g.lineTo(a, -h * 0.55);
+    g.lineTo(h, -h * 0.55);
+    g.lineTo(h, -h * 0.55 + a * 2);
+    g.lineTo(a, -h * 0.55 + a * 2);
+    g.lineTo(a, v);
+    g.lineTo(-a, v);
+    g.lineTo(-a, -h * 0.55 + a * 2);
+    g.lineTo(-h, -h * 0.55 + a * 2);
+    g.lineTo(-h, -h * 0.55);
+    g.lineTo(-a, -h * 0.55);
+    g.closePath();
+    g.fill();
+    g.stroke();
+  }
+
+  // ----- Phục Sinh: hoa huệ trắng, hoa vàng, cánh hoa -----
+  const LILY  = { notch: false, deep: "#f1e6c6", light: "#ffffff", edge: "rgba(190,145,50,0.75)", center: "#f2a900", stamen: "#c98400" };
+  const GOLDF = { notch: false, deep: "#ffcf4a", light: "#fff3b0", edge: "rgba(184,120,0,0.75)", center: "#e07b00", stamen: "#fffbe6" };
+
   const DAO = { notch: true, deep: "#ff6f98", light: "#ffd0de", edge: "rgba(214,70,110,0.6)", center: "#ffd54f", stamen: "#ff4f7f" };
   const MAI = { notch: false, deep: "#ffb800", light: "#ffe97a", edge: "rgba(184,120,0,0.75)", center: "#e07b00", stamen: "#fff6c8" };
 
@@ -2947,6 +3064,37 @@ const FX = (function () {
           c: makeSprite(64, (g, r) => { g.translate(0, r * 0.5); fillPetal(g, r * 1.05, false, "#ffc300", "#fff08a", "rgba(184,120,0,0.7)", r * 0.04); }),
           w: 1.6, min: 12, max: 20, vmin: 40, vmax: 74, spin: 2.2, tumble: 3
         }
+      ];
+    } else if (m === "advent") {
+      list = [
+        { c: makeSprite(56, (g, r) => drawGlow(g, r, "150, 100, 210")), w: 5, min: 14, max: 30, vmin: 16, vmax: 38, spin: 0, tumble: 0 },
+        { c: makeSprite(56, (g, r) => drawGlow(g, r, "232, 176, 60")), w: 3, min: 12, max: 26, vmin: 16, vmax: 38, spin: 0, tumble: 0 },
+        { c: makeSprite(48, (g, r) => drawSparkle(g, r, "#ffe9a6", "rgba(170,115,10,0.8)")), w: 1.4, min: 10, max: 17, vmin: 18, vmax: 40, spin: 0.5, tumble: 0 },
+        {
+          c: makeSprite(64, (g, r) => { g.translate(0, r * 0.5); fillPetal(g, r * 1.05, false, "#a77bdc", "#eadffb", "rgba(100,60,160,0.6)", r * 0.04); }),
+          w: 1.6, min: 11, max: 19, vmin: 22, vmax: 46, spin: 1.2, tumble: 2
+        }
+      ];
+    } else if (m === "lent") {
+      list = [
+        { c: makeSprite(40, (g, r) => drawGrain(g, r, "#b9b0a6", "#7d7268", "rgba(70,60,55,0.55)")), w: 5.5, min: 5, max: 12, vmin: 18, vmax: 42, spin: 0.35, tumble: 0 },
+        { c: makeSprite(40, (g, r) => drawGrain(g, r, "#9a7bd0", "#5b3f86", "rgba(40,22,70,0.6)")), w: 4.5, min: 5, max: 12, vmin: 18, vmax: 42, spin: 0.35, tumble: 0 },
+        { c: makeSprite(40, (g, r) => drawGrain(g, r, "#e6d5b8", "#a58a6a", "rgba(110,88,54,0.6)")), w: 2.2, min: 5, max: 10, vmin: 18, vmax: 40, spin: 0.35, tumble: 0 },
+        { c: makeSprite(48, (g, r) => drawCross(g, r, "#6b4a9c", "rgba(255,255,255,0.85)")), w: 1, min: 12, max: 20, vmin: 20, vmax: 38, spin: 0.55, tumble: 0.8 },
+        {
+          c: makeSprite(64, (g, r) => { g.translate(0, r * 0.5); fillPetal(g, r * 1.05, false, "#8a7a5a", "#d9cfb2", "rgba(90,75,45,0.6)", r * 0.04); }),
+          w: 1.4, min: 10, max: 17, vmin: 20, vmax: 40, spin: 1, tumble: 2
+        }
+      ];
+    } else if (m === "easter") {
+      list = [
+        { c: makeSprite(72, (g, r) => drawFlower(g, r * 0.95, LILY)), w: 3, min: 17, max: 30, vmin: 30, vmax: 56, spin: 1.0, tumble: 1.1 },
+        { c: makeSprite(72, (g, r) => drawFlower(g, r * 0.95, GOLDF)), w: 2.4, min: 15, max: 26, vmin: 30, vmax: 56, spin: 1.0, tumble: 1.1 },
+        {
+          c: makeSprite(64, (g, r) => { g.translate(0, r * 0.5); fillPetal(g, r * 1.05, false, "#f5edd0", "#ffffff", "rgba(190,145,50,0.7)", r * 0.04); }),
+          w: 2.2, min: 12, max: 22, vmin: 36, vmax: 66, spin: 2, tumble: 3
+        },
+        { c: makeSprite(48, (g, r) => drawSparkle(g, r, "#fff3b0", "rgba(184,120,0,0.8)")), w: 1.2, min: 10, max: 18, vmin: 24, vmax: 50, spin: 0.6, tumble: 0 }
       ];
     } else {
       list = [
@@ -2990,9 +3138,15 @@ const FX = (function () {
 
   function targetCount() {
     const area = W * H;
-    const base = mode === "tet" ? area / 42000 : area / 22000;
-    const lo = mode === "tet" ? 14 : 30;
-    const hi = mode === "tet" ? 36 : 80;
+    const cfg = {
+      tet:    { div: 42000, lo: 14, hi: 36 },
+      advent: { div: 52000, lo: 12, hi: 30 },
+      lent:   { div: 20000, lo: 26, hi: 70 },
+      easter: { div: 44000, lo: 14, hi: 36 }
+    }[mode] || { div: 22000, lo: 30, hi: 80 };
+    const base = area / cfg.div;
+    const lo = cfg.lo;
+    const hi = cfg.hi;
     let n = Math.max(lo, Math.min(hi, Math.round(base)));
     if (reducedMotion()) n = Math.max(8, Math.round(n / 3));
     return n;
@@ -3061,22 +3215,52 @@ const FX = (function () {
     ctx = canvas.getContext("2d");
   }
 
+  let modeToken = 0;
+
+  function fadeCanvasIn() {
+    if (!canvas) return;
+    canvas.style.opacity = "0";
+    void canvas.offsetWidth;
+    canvas.style.opacity = "1";
+  }
+
   function setMode(next) {
+    next = next || "";
     if (next === mode) return;
-    mode = next || "";
-    stop();
-    parts = [];
-    if (!mode) {
-      if (canvas) {
-        canvas.remove();
-        canvas = null;
-        ctx = null;
+    const token = ++modeToken;
+    const hadCanvas = !!canvas;
+
+    const apply = () => {
+      if (token !== modeToken) return;
+      mode = next;
+      stop();
+      parts = [];
+      if (!mode) {
+        if (canvas) {
+          canvas.remove();
+          canvas = null;
+          ctx = null;
+        }
+        return;
       }
-      return;
+      const fresh = !canvas;
+      ensureCanvas();
+      if (fresh) {
+        canvas.style.opacity = "0";
+        void canvas.offsetWidth; // chốt trạng thái mờ trước khi cho hiện dần
+      }
+      resize();
+      start();
+      requestAnimationFrame(() => { if (canvas && token === modeToken) canvas.style.opacity = "1"; });
+    };
+
+    // Đang có hiệu ứng cũ: cho mờ dần rồi mới đổi sang hiệu ứng mới
+    if (hadCanvas && !reducedMotion()) {
+      canvas.style.opacity = "0";
+      setTimeout(apply, 420);
+    } else {
+      apply();
     }
-    ensureCanvas();
-    resize();
-    start();
   }
 
   window.addEventListener("resize", () => {
@@ -3095,8 +3279,8 @@ const FX = (function () {
 
 // ================= GIAO DIỆN THEO MÙA (ADMIN ĐỔI, MỌI NGƯỜI THẤY) =================
 const THEME_STORAGE_KEY = "tanthanh_theme_v1";
-const THEME_CODES = ["default", "tet", "noel"];
-const THEME_META_COLORS = { default: "#1f7ae0", tet: "#d62839", noel: "#16895a" };
+const THEME_CODES = ["default", "tet", "noel", "advent", "lent", "easter"];
+const THEME_META_COLORS = { default: "#1f7ae0", tet: "#d62839", noel: "#16895a", advent: "#7a4bb8", lent: "#5b3f86", easter: "#c98400" };
 let currentTheme = "default";
 let themeSaving = false;
 
@@ -3115,9 +3299,10 @@ function applyTheme(theme, options = {}) {
   const next = normalizeTheme(theme);
   const root = document.documentElement;
 
-  if (options.animate && next !== currentTheme) {
+  const willAnimate = !!options.animate && next !== currentTheme;
+  if (willAnimate) {
     root.classList.add("theme-switching");
-    setTimeout(() => root.classList.remove("theme-switching"), 800);
+    setTimeout(() => root.classList.remove("theme-switching"), 900);
   }
   currentTheme = next;
 
@@ -3131,6 +3316,14 @@ function applyTheme(theme, options = {}) {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", THEME_META_COLORS[next]);
   updateThemePickerUi();
   FX.setMode(next === "default" ? "" : next);
+
+  if (willAnimate && !prefersReducedMotion()) {
+    const wash = document.createElement("div");
+    wash.className = "theme-wash";
+    wash.setAttribute("aria-hidden", "true");
+    document.body.appendChild(wash);
+    setTimeout(() => wash.remove(), 1100);
+  }
 }
 
 function applyServerTheme(themeState) {
@@ -3424,7 +3617,6 @@ function persistCurrentUser() {
 // ================= TẤT CẢ TÀI KHOẢN (CHỈ ADMIN) =================
 let accountsData = [];
 let accountsLoading = false;
-let accountsShowPassword = true;
 let editingAccountRow = 0;
 
 const ACCOUNT_ROLE_OPTIONS = [
@@ -3457,6 +3649,38 @@ function getFilteredAccounts() {
   });
 }
 
+const ACCOUNT_PW_MASK = "••••••••";
+
+// Mật khẩu chỉ được đưa vào trang khi bấm con mắt; vẽ lại bảng / đổi tab là ẩn hết
+function setAccountPasswordVisible(btn, visible) {
+  const cell = btn.closest(".acc-pw-cell");
+  const textEl = cell?.querySelector(".acc-pw-text");
+  if (!cell || !textEl) return;
+  if (visible) {
+    const acc = accountsData.find(a => a.row === Number(btn.getAttribute("data-toggle-pw")));
+    textEl.textContent = acc && String(acc.matKhau || "") !== "" ? String(acc.matKhau) : "(trống)";
+  } else {
+    textEl.textContent = ACCOUNT_PW_MASK;
+  }
+  cell.classList.toggle("is-hidden", !visible);
+  btn.classList.toggle("is-on", visible);
+  btn.setAttribute("aria-label", visible ? "Ẩn mật khẩu" : "Hiện mật khẩu");
+  btn.setAttribute("title", visible ? "Ẩn mật khẩu" : "Hiện mật khẩu");
+  const icon = btn.querySelector("i");
+  if (icon) icon.className = visible ? "fa-regular fa-eye-slash" : "fa-regular fa-eye";
+}
+
+function hideAllAccountPasswords() {
+  document.querySelectorAll("#accounts-table-body .acc-eye-btn.is-on").forEach(btn => setAccountPasswordVisible(btn, false));
+}
+
+function setAdminModalPasswordVisible(visible) {
+  const input = document.getElementById("aam-password");
+  const icon = document.querySelector("#aam-pw-eye i");
+  if (input) input.type = visible ? "text" : "password";
+  if (icon) icon.className = visible ? "fa-regular fa-eye-slash" : "fa-regular fa-eye";
+}
+
 function renderAccountsTable() {
   const body = document.getElementById("accounts-table-body");
   const metaEl = document.getElementById("accs-meta");
@@ -3476,12 +3700,16 @@ function renderAccountsTable() {
 
   body.innerHTML = list.map(acc => {
     const roleKey = String(acc.vaiTro || "").trim().toLowerCase();
-    const pwText = accountsShowPassword ? escapeHtml(acc.matKhau) : "••••••••";
     return `
       <tr>
         <td class="hist-time">${acc.row}</td>
         <td><strong>${escapeHtml(acc.username)}</strong>${isSelfAccount(acc) ? '<span class="acc-you-tag">Bạn</span>' : ""}</td>
-        <td class="acc-pw-cell${accountsShowPassword ? "" : " is-hidden"}">${pwText}</td>
+        <td class="acc-pw-cell is-hidden">
+          <span class="acc-pw-inner">
+            <span class="acc-pw-text">••••••••</span>
+            <button type="button" class="acc-eye-btn" data-toggle-pw="${acc.row}" aria-label="Hiện mật khẩu" title="Hiện mật khẩu"><i class="fa-regular fa-eye"></i></button>
+          </span>
+        </td>
         <td>${escapeHtml(acc.hoTen)}</td>
         <td><span class="acc-role-pill r-${escapeHtml(roleKey)}">${escapeHtml(historyRoleLabel(acc.vaiTro))}</span></td>
         <td>${escapeHtml(acc.lopPhuTrach) || "—"}</td>
@@ -3539,6 +3767,7 @@ function openAdminAccountModal(row) {
   document.getElementById("aam-sub").textContent = `Dòng ${acc.row} trên Google Sheet`;
   document.getElementById("aam-username").value = acc.username;
   document.getElementById("aam-password").value = acc.matKhau;
+  setAdminModalPasswordVisible(false);
   document.getElementById("aam-hoten").value = acc.hoTen;
   document.getElementById("aam-lop").value = acc.lopPhuTrach;
   document.getElementById("aam-email").value = acc.email;
@@ -3558,6 +3787,8 @@ function openAdminAccountModal(row) {
   // Tài khoản của chính Admin: khóa vai trò & mật khẩu
   roleSel.disabled = self;
   document.getElementById("aam-password").disabled = self;
+  const pwEye = document.getElementById("aam-pw-eye");
+  if (pwEye) pwEye.disabled = self;
   document.getElementById("aam-self-note").classList.toggle("hidden", !self);
 
   modal.classList.remove("hidden");
@@ -3570,6 +3801,9 @@ function closeAdminAccountModal(e) {
   if (e && e.target !== modal) return;
   modal.classList.add("hidden");
   editingAccountRow = 0;
+  setAdminModalPasswordVisible(false);
+  const pwInput = document.getElementById("aam-password");
+  if (pwInput) pwInput.value = "";
 }
 
 let adminAccountSaving = false;
@@ -3657,16 +3891,18 @@ async function saveAdminAccount() {
       openAdminAccountModal(editBtn.getAttribute("data-edit-account"));
       return;
     }
-    if (t.closest("#btn-toggle-accs-pw")) {
-      accountsShowPassword = !accountsShowPassword;
-      const btn = document.getElementById("btn-toggle-accs-pw");
-      if (btn) {
-        btn.innerHTML = accountsShowPassword
-          ? '<i class="fa-solid fa-eye-slash"></i> <span>Ẩn mật khẩu</span>'
-          : '<i class="fa-solid fa-eye"></i> <span>Hiện mật khẩu</span>';
-      }
-      renderAccountsTable();
+    const eyeBtn = t.closest("[data-toggle-pw]");
+    if (eyeBtn) {
+      setAccountPasswordVisible(eyeBtn, !eyeBtn.classList.contains("is-on"));
+      return;
     }
+    if (t.closest("#aam-pw-eye")) {
+      const input = document.getElementById("aam-password");
+      setAdminModalPasswordVisible(input ? input.type === "password" : false);
+      return;
+    }
+    // Chuyển sang mục khác: ẩn lại toàn bộ mật khẩu đang hiện
+    if (t.closest(".nav-btn")) hideAllAccountPasswords();
   });
   document.addEventListener("change", (e) => {
     if (e.target && e.target.id === "accs-filter-role") renderAccountsTable();
@@ -3682,5 +3918,785 @@ async function saveAdminAccount() {
       e.preventDefault();
       saveAdminAccount();
     }
+  });
+})();
+
+// =====================================================================
+// Ô SOẠN THẢO CÓ ĐỊNH DẠNG CHỮ (IN ĐẬM / NGHIÊNG / GẠCH DƯỚI)
+// Dùng cho: "Đăng thông báo mới" và "Chế độ bảo trì website".
+// Nội dung lưu dạng văn bản thường, chỉ chèn thêm 4 thẻ an toàn: <b> <i> <u> <br>
+// Khi hiển thị, mọi thứ khác đều bị escape nên không thể chèn mã độc.
+// Thông báo cũ (chữ thường, có xuống dòng) vẫn hiển thị bình thường.
+// =====================================================================
+function renderRichText(raw) {
+  const src = String(raw === undefined || raw === null ? "" : raw).replace(/\r\n?/g, "\n");
+  const re = /<(\/?)(b|i|u)>|<br\s*\/?>|\n/gi;
+  const stack = [];
+  let out = "";
+  let last = 0;
+  let m;
+
+  while ((m = re.exec(src)) !== null) {
+    out += escapeHtml(src.slice(last, m.index));
+    last = m.index + m[0].length;
+
+    if (m[2]) {
+      const tag = m[2].toLowerCase();
+      if (!m[1]) {
+        stack.push(tag);
+        out += `<${tag}>`;
+      } else if (stack.includes(tag)) {
+        // đóng đúng thẻ, tự đóng các thẻ con đang mở bên trong
+        while (stack.length) {
+          const top = stack.pop();
+          out += `</${top}>`;
+          if (top === tag) break;
+        }
+      }
+      // thẻ đóng không có thẻ mở: bỏ qua
+    } else {
+      out += "<br>";
+    }
+  }
+  out += escapeHtml(src.slice(last));
+  while (stack.length) out += `</${stack.pop()}>`;
+  return out;
+}
+
+// Chuyển nội dung đang soạn (DOM) thành chuỗi chỉ gồm chữ + <b> <i> <u> <br>
+function rteSerialize(root) {
+  function walk(node) {
+    let out = "";
+    node.childNodes.forEach(ch => {
+      if (ch.nodeType === 3) {
+        out += String(ch.nodeValue || "")
+          .replace(/[\u200b\ufeff]/g, "")
+          .replace(/\u00a0/g, " ")
+          .replace(/\r\n?|\n/g, "<br>");
+        return;
+      }
+      if (ch.nodeType !== 1) return;
+
+      const name = ch.nodeName;
+      if (name === "BR") {
+        out += "<br>";
+        return;
+      }
+
+      let inner = walk(ch);
+
+      if ((name === "DIV" || name === "P" || name === "LI") && out && !/<br>$/.test(out)) {
+        out += "<br>";
+      }
+
+      if (inner) {
+        const st = ch.style || {};
+        const weight = String(st.fontWeight || "");
+        const deco = String(st.textDecorationLine || st.textDecoration || "");
+        const bold = name === "B" || name === "STRONG" || weight === "bold" || Number(weight) >= 600;
+        const italic = name === "I" || name === "EM" || st.fontStyle === "italic";
+        const underline = name === "U" || deco.indexOf("underline") >= 0;
+        if (underline) inner = `<u>${inner}</u>`;
+        if (italic) inner = `<i>${inner}</i>`;
+        if (bold) inner = `<b>${inner}</b>`;
+      }
+      out += inner;
+    });
+    return out;
+  }
+
+  return walk(root)
+    .replace(/^(?:<br>|\s)+/, "")
+    .replace(/(?:<br>|\s)+$/, "");
+}
+
+function rteGet(id) {
+  const el = document.getElementById(id);
+  if (!el) return "";
+  return rteSerialize(el);
+}
+
+function rteSet(id, value) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.innerHTML = value ? renderRichText(value) : "";
+}
+
+function updateRteToolbars() {
+  const sel = window.getSelection ? window.getSelection() : null;
+  document.querySelectorAll("[data-rte]").forEach(box => {
+    const editor = box.querySelector(".rte-editor");
+    const inside = !!(sel && sel.rangeCount && editor && editor.contains(sel.anchorNode));
+    box.querySelectorAll("[data-rte-cmd]").forEach(btn => {
+      let on = false;
+      if (inside) {
+        try {
+          on = document.queryCommandState(btn.getAttribute("data-rte-cmd"));
+        } catch (_) {}
+      }
+      btn.classList.toggle("is-on", on);
+    });
+  });
+}
+
+(function bindRichTextEditors() {
+  // Giữ nguyên vùng bôi đen khi bấm nút định dạng
+  document.addEventListener("mousedown", (e) => {
+    if (e.target && e.target.closest && e.target.closest(".rte-btn")) e.preventDefault();
+  });
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target && e.target.closest ? e.target.closest(".rte-btn") : null;
+    if (!btn) return;
+    const box = btn.closest("[data-rte]");
+    const editor = box && box.querySelector(".rte-editor");
+    if (!editor) return;
+    editor.focus();
+    try {
+      document.execCommand("styleWithCSS", false, false);
+    } catch (_) {}
+    document.execCommand(btn.getAttribute("data-rte-cmd"), false, null);
+    updateRteToolbars();
+  });
+
+  // Enter = xuống dòng gọn bằng <br>; dán vào luôn là chữ thường
+  document.addEventListener("keydown", (e) => {
+    const editor = e.target && e.target.closest ? e.target.closest(".rte-editor") : null;
+    if (!editor) return;
+    if (e.key === "Enter" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      document.execCommand("insertLineBreak");
+    }
+  });
+
+  document.addEventListener("paste", (e) => {
+    const editor = e.target && e.target.closest ? e.target.closest(".rte-editor") : null;
+    if (!editor) return;
+    e.preventDefault();
+    const text = (e.clipboardData || window.clipboardData).getData("text/plain") || "";
+    const lines = text.replace(/\r\n?/g, "\n").split("\n");
+    lines.forEach((line, idx) => {
+      if (idx > 0) document.execCommand("insertLineBreak");
+      if (line) document.execCommand("insertText", false, line);
+    });
+  });
+
+  // Ô trống hẳn để hiện chữ gợi ý (placeholder)
+  document.addEventListener("input", (e) => {
+    const editor = e.target && e.target.closest ? e.target.closest(".rte-editor") : null;
+    if (!editor) return;
+    if (!editor.textContent.replace(/[\u200b\ufeff\s]/g, "") && !editor.querySelector("img")) {
+      editor.innerHTML = "";
+    }
+  });
+
+  document.addEventListener("selectionchange", updateRteToolbars);
+})();
+
+// =====================================================================
+// IN THẺ ĐIỂM DANH (CHỈ ADMIN) - chọn khổ thẻ 54x86mm (dọc) hoặc 85x54mm (ngang), xuất file PDF
+// Mỗi thẻ là 1 trang PDF 54x86mm. Thẻ được vẽ bằng canvas (độ nét 300 dpi)
+// nên chữ tiếng Việt có dấu hiển thị đúng, mã QR cùng nội dung "LỚP|MÃ HS"
+// với mã QR trong mục Danh sách thiếu nhi.
+// =====================================================================
+// Các khổ thẻ hỗ trợ (độ nét 300 dpi): thẻ dọc 54x86mm và thẻ ngang 85x54mm
+const PRINT_CARD_SIZES = {
+  portrait:  { key: "portrait",  label: "54mm × 86mm", file: "54x86", mm: { w: 54, h: 86 }, px: { w: 638,  h: 1016 }, orientation: "portrait" },
+  landscape: { key: "landscape", label: "85mm × 54mm", file: "85x54", mm: { w: 85, h: 54 }, px: { w: 1004, h: 638  }, orientation: "landscape" }
+};
+const PRINT_CARD_SIZE_KEY = "tanthanh_card_size_v1";
+let printCardSizeKey = "portrait";
+
+function getPrintCardSize() {
+  return PRINT_CARD_SIZES[printCardSizeKey] || PRINT_CARD_SIZES.portrait;
+}
+
+function setPrintCardSize(key, persist = true) {
+  printCardSizeKey = PRINT_CARD_SIZES[key] ? key : "portrait";
+  if (persist) {
+    try { localStorage.setItem(PRINT_CARD_SIZE_KEY, printCardSizeKey); } catch (_) {}
+  }
+  const label = document.getElementById("pc-size-label");
+  if (label) label.textContent = getPrintCardSize().label;
+  document.querySelectorAll('input[name="pc-size"]').forEach(r => {
+    r.checked = r.value === printCardSizeKey;
+  });
+}
+const PRINT_CARD_FONT = '"Be Vietnam Pro", "Segoe UI", Arial, sans-serif';
+const printCardSelected = new Set();
+let printCardExporting = false;
+
+function pcClassOrder(lop) {
+  const t = String(lop || "").trim().toUpperCase();
+  if (t === "KHAI TAM") return 0;
+  const m = t.match(/^LOP\s*(\d+)/);
+  return m ? Number(m[1]) : 100;
+}
+
+function pcClassLabel(lop) {
+  const t = String(lop || "").trim().toUpperCase();
+  if (t === "KHAI TAM") return "Khai Tâm";
+  const m = t.match(/^LOP\s*(\d+)/);
+  return m ? `Lớp ${m[1]}` : String(lop || "Chưa phân lớp");
+}
+
+function pcKey(st) {
+  return `${st.lop}|${st.maHS}`;
+}
+
+function pcStudentName(st) {
+  return `${st.tenThanh ? String(st.tenThanh).trim() + " " : ""}${String(st.hoTen || "").trim()}`.trim();
+}
+
+// Sắp xếp: Khai Tâm, Lớp 1 ... Lớp 9; trong lớp giữ đúng thứ tự trên Google Sheet
+function pcSortedStudents() {
+  return (allStudentsData || [])
+    .map((st, idx) => ({ st, idx }))
+    .sort((a, b) => {
+      const d = pcClassOrder(a.st.lop) - pcClassOrder(b.st.lop);
+      if (d !== 0) return d;
+      const c = String(a.st.lop || "").localeCompare(String(b.st.lop || ""));
+      return c !== 0 ? c : a.idx - b.idx;
+    })
+    .map(x => x.st);
+}
+
+function pcVisibleStudents() {
+  const cls = document.getElementById("pc-filter-class")?.value || "ALL";
+  const kw = (document.getElementById("pc-search")?.value || "").trim().toLowerCase();
+  return pcSortedStudents().filter(st => {
+    if (cls !== "ALL" && st.lop !== cls) return false;
+    if (!kw) return true;
+    return `${pcStudentName(st)} ${st.maHS} ${pcClassLabel(st.lop)}`.toLowerCase().includes(kw);
+  });
+}
+
+function updatePrintCardCount() {
+  const el = document.getElementById("pc-count");
+  if (el) el.textContent = `Đã chọn ${printCardSelected.size} em`;
+}
+
+function renderPrintCardList() {
+  const box = document.getElementById("pc-list");
+  if (!box) return;
+  const prevScroll = box.scrollTop;
+  const list = pcVisibleStudents();
+
+  if (!list.length) {
+    box.innerHTML = '<div class="pc-empty">Không có em nào khớp bộ lọc.</div>';
+    updatePrintCardCount();
+    return;
+  }
+
+  const groups = [];
+  list.forEach(st => {
+    let g = groups[groups.length - 1];
+    if (!g || g.lop !== st.lop) {
+      g = { lop: st.lop, items: [] };
+      groups.push(g);
+    }
+    g.items.push(st);
+  });
+
+  box.innerHTML = groups.map(g => {
+    const picked = g.items.filter(st => printCardSelected.has(pcKey(st))).length;
+    const rows = g.items.map(st => {
+      const key = pcKey(st);
+      return `
+        <label class="pc-row">
+          <input type="checkbox" data-pc-key="${escapeHtml(key)}" ${printCardSelected.has(key) ? "checked" : ""} />
+          <span class="pc-name">${escapeHtml(pcStudentName(st))}</span>
+          <span class="pc-id">${escapeHtml(st.maHS)}</span>
+        </label>`;
+    }).join("");
+    return `
+      <label class="pc-group-head">
+        <input type="checkbox" data-pc-class="${escapeHtml(g.lop)}" />
+        <span>${escapeHtml(pcClassLabel(g.lop))}</span>
+        <small>${picked}/${g.items.length} em</small>
+      </label>${rows}`;
+  }).join("");
+
+  // Ô chọn cả lớp: tick đủ / tick một phần
+  box.querySelectorAll("input[data-pc-class]").forEach(cb => {
+    const lop = cb.getAttribute("data-pc-class");
+    const items = list.filter(st => st.lop === lop);
+    const picked = items.filter(st => printCardSelected.has(pcKey(st))).length;
+    cb.checked = items.length > 0 && picked === items.length;
+    cb.indeterminate = picked > 0 && picked < items.length;
+  });
+
+  box.scrollTop = prevScroll;
+  updatePrintCardCount();
+}
+
+function openPrintCardsModal() {
+  if (!isAdminUser()) {
+    showToast("Chỉ Admin mới có quyền in thẻ điểm danh.", "error");
+    return;
+  }
+  if (!Array.isArray(allStudentsData) || !allStudentsData.length) {
+    showToast("Chưa có dữ liệu thiếu nhi. Vui lòng bấm Làm mới hoặc đăng nhập lại rồi thử lại.", "error");
+    return;
+  }
+
+  const select = document.getElementById("pc-filter-class");
+  if (select) {
+    const classes = [];
+    pcSortedStudents().forEach(st => {
+      if (!classes.includes(st.lop)) classes.push(st.lop);
+    });
+    select.innerHTML =
+      '<option value="ALL">Tất cả các lớp</option>' +
+      classes.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(pcClassLabel(c))}</option>`).join("");
+    select.value = "ALL";
+  }
+  const search = document.getElementById("pc-search");
+  if (search) search.value = "";
+
+  let savedSize = "portrait";
+  try { savedSize = localStorage.getItem(PRINT_CARD_SIZE_KEY) || "portrait"; } catch (_) {}
+  setPrintCardSize(savedSize, false);
+
+  printCardSelected.clear();
+  renderPrintCardList();
+  document.getElementById("print-cards-modal")?.classList.remove("hidden");
+}
+
+function closePrintCardsModal(e) {
+  const modal = document.getElementById("print-cards-modal");
+  if (!modal || modal.classList.contains("hidden")) return;
+  if (e && e.target !== modal) return;
+  if (printCardExporting) return;
+  modal.classList.add("hidden");
+}
+
+(function bindPrintCardsModal() {
+  let timer = null;
+
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (!t || !t.getAttribute) return;
+
+    if (t.id === "pc-filter-class") {
+      renderPrintCardList();
+      return;
+    }
+
+    if (t.name === "pc-size") {
+      setPrintCardSize(t.value);
+      return;
+    }
+
+    if (t.hasAttribute("data-pc-key")) {
+      const key = t.getAttribute("data-pc-key");
+      if (t.checked) printCardSelected.add(key);
+      else printCardSelected.delete(key);
+      renderPrintCardList();
+      return;
+    }
+
+    if (t.hasAttribute("data-pc-class")) {
+      const lop = t.getAttribute("data-pc-class");
+      pcVisibleStudents()
+        .filter(st => st.lop === lop)
+        .forEach(st => {
+          if (t.checked) printCardSelected.add(pcKey(st));
+          else printCardSelected.delete(pcKey(st));
+        });
+      renderPrintCardList();
+    }
+  });
+
+  document.addEventListener("input", (e) => {
+    if (e.target && e.target.id === "pc-search") {
+      clearTimeout(timer);
+      timer = setTimeout(renderPrintCardList, 150);
+    }
+  });
+
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.closest("#pc-select-all")) {
+      pcVisibleStudents().forEach(st => printCardSelected.add(pcKey(st)));
+      renderPrintCardList();
+    } else if (t.closest("#pc-clear-all")) {
+      printCardSelected.clear();
+      renderPrintCardList();
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closePrintCardsModal();
+  });
+})();
+
+// ----- Vẽ thẻ -----
+function pcRoundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function pcFitFont(ctx, text, maxW, startPx, minPx, weight) {
+  for (let px = startPx; px >= minPx; px--) {
+    ctx.font = `${weight} ${px}px ${PRINT_CARD_FONT}`;
+    if (ctx.measureText(text).width <= maxW) return px;
+  }
+  ctx.font = `${weight} ${minPx}px ${PRINT_CARD_FONT}`;
+  return minPx;
+}
+
+function pcWrapText(ctx, text, maxW) {
+  const words = String(text).split(/\s+/).filter(Boolean);
+  const lines = [];
+  let cur = "";
+  words.forEach(w => {
+    const test = cur ? `${cur} ${w}` : w;
+    if (!cur || ctx.measureText(test).width <= maxW) {
+      cur = test;
+    } else {
+      lines.push(cur);
+      cur = w;
+    }
+  });
+  if (cur) lines.push(cur);
+  return lines;
+}
+
+function pcMakeQr(text, size) {
+  return new Promise((resolve, reject) => {
+    if (typeof QRCode === "undefined") {
+      reject(new Error("Thiếu thư viện QR"));
+      return;
+    }
+    const holder = document.createElement("div");
+    holder.style.cssText = "position:fixed;left:-9999px;top:0;width:1px;height:1px;overflow:hidden;";
+    document.body.appendChild(holder);
+    try {
+      new QRCode(holder, { text, width: size, height: size, correctLevel: QRCode.CorrectLevel.M });
+    } catch (err) {
+      holder.remove();
+      reject(err);
+      return;
+    }
+
+    const cv = holder.querySelector("canvas");
+    if (cv && cv.width > 0) {
+      const copy = document.createElement("canvas");
+      copy.width = cv.width;
+      copy.height = cv.height;
+      copy.getContext("2d").drawImage(cv, 0, 0);
+      holder.remove();
+      resolve(copy);
+      return;
+    }
+
+    const img = holder.querySelector("img");
+    if (!img) {
+      holder.remove();
+      reject(new Error("Không tạo được mã QR"));
+      return;
+    }
+    const done = () => {
+      holder.remove();
+      resolve(img);
+    };
+    if (img.complete && img.naturalWidth) done();
+    else {
+      img.onload = done;
+      img.onerror = () => {
+        holder.remove();
+        reject(new Error("Không tạo được mã QR"));
+      };
+    }
+  });
+}
+
+async function pcDrawCard(st, size) {
+  const sz = size || getPrintCardSize();
+  if (sz.key === "landscape") return pcDrawCardLandscape(st, sz);
+  return pcDrawCardPortrait(st, sz);
+}
+
+// ----- Thẻ ngang 85mm x 54mm: chữ bên trái, mã QR bên phải -----
+async function pcDrawCardLandscape(st, sz) {
+  const W = sz.px.w;
+  const H = sz.px.h;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const BRAND = "#1457b3";
+  const INK = "#14233f";
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+
+  // Viền thẻ (cũng là đường dẫn cắt)
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = BRAND;
+  pcRoundRectPath(ctx, 12, 12, W - 24, H - 24, 34);
+  ctx.stroke();
+
+  // Khung mã QR bên phải, canh giữa theo chiều dọc
+  const QR = 380;
+  const PAD = 18;
+  const frameSize = QR + PAD * 2;
+  const frameX = W - 52 - frameSize;
+  const frameY = Math.round((H - frameSize) / 2);
+
+  // Cột chữ bên trái
+  const leftX0 = 52;
+  const leftX1 = frameX - 30;
+  const leftW = leftX1 - leftX0;
+  const cx = (leftX0 + leftX1) / 2;
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+
+  ctx.fillStyle = INK;
+  pcFitFont(ctx, "Họ Đạo Tân Thành - Giáo Phận Cần Thơ", leftW, 30, 15, 600);
+  ctx.fillText("Họ Đạo Tân Thành - Giáo Phận Cần Thơ", cx, 96);
+
+  ctx.strokeStyle = "#cfe3fb";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(leftX0 + 8, 126);
+  ctx.lineTo(leftX1 - 8, 126);
+  ctx.stroke();
+
+  ctx.fillStyle = BRAND;
+  pcFitFont(ctx, "THẺ ĐIỂM DANH", leftW, 56, 26, 800);
+  ctx.fillText("THẺ ĐIỂM DANH", cx, 196);
+
+  ctx.fillStyle = "#ffb629";
+  pcRoundRectPath(ctx, cx - 45, 216, 90, 6, 3);
+  ctx.fill();
+
+  // Tên thánh + họ tên: tối đa 3 dòng, tự co chữ
+  const name = pcStudentName(st);
+  let namePx = 46;
+  let lines = [];
+  for (; namePx >= 24; namePx -= 2) {
+    ctx.font = `800 ${namePx}px ${PRINT_CARD_FONT}`;
+    lines = pcWrapText(ctx, name, leftW);
+    if (lines.length <= 3) break;
+  }
+  if (namePx < 24) namePx = 24;
+  ctx.font = `800 ${namePx}px ${PRINT_CARD_FONT}`;
+  const lineH = namePx * 1.25;
+  const centerY = 412;
+  ctx.fillStyle = INK;
+  ctx.textBaseline = "middle";
+  lines.forEach((ln, i) => {
+    ctx.fillText(ln, cx, centerY - (lines.length * lineH) / 2 + lineH * (i + 0.5));
+  });
+  ctx.textBaseline = "alphabetic";
+
+  // Mã QR (cùng nội dung "LỚP|MÃ HS")
+  ctx.fillStyle = "#ffffff";
+  pcRoundRectPath(ctx, frameX, frameY, frameSize, frameSize, 24);
+  ctx.fill();
+  ctx.strokeStyle = "#cfe3fb";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  const qrSource = await pcMakeQr(`${st.lop}|${st.maHS}`, QR);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(qrSource, frameX + PAD, frameY + PAD, QR, QR);
+  ctx.imageSmoothingEnabled = true;
+
+  return canvas;
+}
+
+// ----- Thẻ dọc 54mm x 86mm (giữ nguyên thiết kế cũ) -----
+async function pcDrawCardPortrait(st, sz) {
+  const W = sz.px.w;
+  const H = sz.px.h;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d");
+  const BRAND = "#1457b3";
+  const INK = "#14233f";
+
+  ctx.fillStyle = "#ffffff";
+  ctx.fillRect(0, 0, W, H);
+
+  // Viền thẻ (cũng là đường dẫn cắt)
+  ctx.lineWidth = 5;
+  ctx.strokeStyle = BRAND;
+  pcRoundRectPath(ctx, 12, 12, W - 24, H - 24, 34);
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "alphabetic";
+
+  // Dòng 1: Họ Đạo Tân Thành - Giáo Phận Cần Thơ (1 dòng, tự co chữ cho vừa)
+  ctx.fillStyle = INK;
+  pcFitFont(ctx, "Họ Đạo Tân Thành - Giáo Phận Cần Thơ", W - 90, 31, 18, 600);
+  ctx.fillText("Họ Đạo Tân Thành - Giáo Phận Cần Thơ", W / 2, 98);
+
+  ctx.strokeStyle = "#cfe3fb";
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(60, 134);
+  ctx.lineTo(W - 60, 134);
+  ctx.stroke();
+
+  // Dòng 2: THẺ ĐIỂM DANH
+  ctx.fillStyle = BRAND;
+  pcFitFont(ctx, "THẺ ĐIỂM DANH", W - 100, 64, 30, 800);
+  ctx.fillText("THẺ ĐIỂM DANH", W / 2, 222);
+
+  ctx.fillStyle = "#ffb629";
+  pcRoundRectPath(ctx, W / 2 - 45, 244, 90, 6, 3);
+  ctx.fill();
+
+  // Dòng 3: Tên thánh + Họ tên (tối đa 2 dòng, tự co chữ)
+  const name = pcStudentName(st);
+  const maxNameW = W - 90;
+  let namePx = 50;
+  let lines = [];
+  for (; namePx >= 26; namePx -= 2) {
+    ctx.font = `800 ${namePx}px ${PRINT_CARD_FONT}`;
+    lines = pcWrapText(ctx, name, maxNameW);
+    if (lines.length <= 2) break;
+  }
+  if (namePx < 26) namePx = 26;
+  ctx.font = `800 ${namePx}px ${PRINT_CARD_FONT}`;
+  const lineH = namePx * 1.25;
+  const centerY = 385;
+  ctx.fillStyle = INK;
+  ctx.textBaseline = "middle";
+  lines.forEach((ln, i) => {
+    ctx.fillText(ln, W / 2, centerY - (lines.length * lineH) / 2 + lineH * (i + 0.5));
+  });
+  ctx.textBaseline = "alphabetic";
+
+  // Dòng 4: Mã QR (cùng nội dung "LỚP|MÃ HS" với mã QR trong Danh sách thiếu nhi)
+  const QR = 420;
+  const PAD = 20;
+  const frameX = (W - QR - PAD * 2) / 2;
+  const frameY = 500;
+  ctx.fillStyle = "#ffffff";
+  pcRoundRectPath(ctx, frameX, frameY, QR + PAD * 2, QR + PAD * 2, 24);
+  ctx.fill();
+  ctx.strokeStyle = "#cfe3fb";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  const qrSource = await pcMakeQr(`${st.lop}|${st.maHS}`, QR);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(qrSource, frameX + PAD, frameY + PAD, QR, QR);
+  ctx.imageSmoothingEnabled = true;
+
+  return canvas;
+}
+
+async function exportAttendanceCardsPdf() {
+  if (printCardExporting) return;
+
+  const students = pcSortedStudents().filter(st => printCardSelected.has(pcKey(st)));
+  if (!students.length) {
+    showToast("Vui lòng chọn ít nhất 1 em để in thẻ.", "error");
+    return;
+  }
+
+  const JsPdf = window.jspdf && window.jspdf.jsPDF;
+  if (!JsPdf) {
+    showToast("Chưa tải được thư viện tạo PDF. Vui lòng kiểm tra mạng, tải lại trang rồi thử lại.", "error");
+    return;
+  }
+
+  const size = getPrintCardSize();
+  const btn = document.getElementById("btn-export-cards");
+  const btnLabel = btn?.querySelector("span");
+  const iconEl = btn?.querySelector("i");
+  printCardExporting = true;
+  if (btn) btn.disabled = true;
+  if (iconEl) iconEl.className = "fa-solid fa-circle-notch fa-spin";
+
+  try {
+    // Đảm bảo font chữ đã tải xong trước khi vẽ lên canvas
+    try {
+      await Promise.all([
+        document.fonts.load(`600 30px "Be Vietnam Pro"`, "Họ Đạo Tân Thành - Giáo Phận Cần Thơ"),
+        document.fonts.load(`800 60px "Be Vietnam Pro"`, "THẺ ĐIỂM DANH Ắ Ệ Ữ"),
+        document.fonts.load(`800 40px "Be Vietnam Pro"`, "Nguyễn Thị Thanh Trúc")
+      ]);
+    } catch (_) {}
+
+    // jsPDF nhận khổ giấy dạng [cạnh ngắn, cạnh dài] kèm hướng giấy
+    const pageFormat = [Math.min(size.mm.w, size.mm.h), Math.max(size.mm.w, size.mm.h)];
+    const doc = new JsPdf({
+      orientation: size.orientation,
+      unit: "mm",
+      format: pageFormat,
+      compress: true
+    });
+
+    for (let i = 0; i < students.length; i++) {
+      if (btnLabel) btnLabel.textContent = `Đang tạo ${i + 1}/${students.length}...`;
+      const canvas = await pcDrawCard(students[i], size);
+      if (i > 0) doc.addPage(pageFormat, size.orientation);
+      doc.addImage(canvas.toDataURL("image/png"), "PNG", 0, 0, size.mm.w, size.mm.h, undefined, "FAST");
+      if (i % 3 === 2) await new Promise(r => setTimeout(r, 0)); // nhường giao diện không bị đơ
+    }
+
+    const d = new Date();
+    const stamp = `${String(d.getDate()).padStart(2, "0")}-${String(d.getMonth() + 1).padStart(2, "0")}-${d.getFullYear()}`;
+    doc.save(`The-diem-danh_${size.file}_${stamp}.pdf`);
+    showToast(`Đã xuất ${students.length} thẻ điểm danh (${size.label}) ra file PDF.`, "success");
+  } catch (err) {
+    console.error("Lỗi xuất thẻ điểm danh:", err);
+    showToast("Không tạo được file PDF. Vui lòng thử lại.", "error");
+  } finally {
+    printCardExporting = false;
+    if (btn) btn.disabled = false;
+    if (iconEl) iconEl.className = "fa-solid fa-file-pdf";
+    if (btnLabel) btnLabel.textContent = "Xuất PDF";
+  }
+}
+
+
+// =====================================================================
+// HIỆU ỨNG BỔ SUNG: gợn sóng khi bấm nút + hiệu ứng khi rời trang
+// =====================================================================
+(function initExtraMotion() {
+  const RIPPLE_SEL = ".btn-grad, .btn-outline, .btn-soft, .btn-ghost, .acc-btn-save, .acc-btn-cancel, .acc-avatar-btn, .nav-btn";
+
+  document.addEventListener("pointerdown", (e) => {
+    if (prefersReducedMotion()) return;
+    if (e.pointerType === "mouse" && e.button !== 0) return;
+    const btn = e.target && e.target.closest ? e.target.closest(RIPPLE_SEL) : null;
+    if (!btn || btn.disabled) return;
+
+    btn.classList.add("fx-ripple-host");
+    const rect = btn.getBoundingClientRect();
+    const size = Math.max(rect.width, rect.height) * 2.1;
+    const dot = document.createElement("span");
+    dot.className = "fx-ripple";
+    dot.style.width = dot.style.height = `${size}px`;
+    dot.style.left = `${e.clientX - rect.left - size / 2}px`;
+    dot.style.top = `${e.clientY - rect.top - size / 2}px`;
+    btn.appendChild(dot);
+    setTimeout(() => dot.remove(), 700);
+  }, { passive: true });
+
+  // Trình duyệt thường đóng tab ngay nên hiệu ứng này chỉ chạy khi tải lại / chuyển trang.
+  // Dùng pagehide (không chặn việc đóng tab, không ảnh hưởng bộ nhớ đệm quay lại trang).
+  window.addEventListener("pagehide", () => {
+    if (prefersReducedMotion()) return;
+    document.documentElement.classList.add("page-leaving");
+  });
+  window.addEventListener("pageshow", () => {
+    document.documentElement.classList.remove("page-leaving");
   });
 })();

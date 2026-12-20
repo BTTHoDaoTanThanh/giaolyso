@@ -3930,3 +3930,66 @@ html.page-leaving body {
 .bug-msg.ok { color: #1c8a4f; }
 .bug-msg.err { color: #d33a3a; }
 @media (max-width: 520px) { .bug-meta { grid-template-columns: 1fr; } }
+
+/* ===== Hộp "Sửa tài khoản" (Admin): xếp ngang, gọn, không tràn màn hình, bớt lag ===== */
+.aam-backdrop {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: rgba(var(--shade-rgb), 0.55);
+  align-items: center;
+}
+.aam-dialog {
+  max-width: 880px;
+  max-height: calc(100vh - 32px);
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  contain: layout paint;
+}
+.aam-head { flex: 0 0 auto; padding: 16px 24px 12px; }
+.aam-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 24px 18px;
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 14px 22px;
+  align-items: start;
+}
+/* Cột trái: ảnh đại diện + khối khóa tài khoản */
+.aam-avatar-row {
+  grid-column: 1; grid-row: 1 / span 2;
+  flex-direction: column; text-align: center; margin: 0; padding: 18px 12px;
+}
+.aam-avatar { width: 120px; height: 120px; flex-basis: 120px; font-size: 44px; }
+.aam-avatar-text { align-items: center; max-width: 100%; }
+/* Cột phải: các ô nhập xếp 3 cột ngang nhau */
+.aam-grid { grid-column: 2; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; }
+.aam-lock-box { grid-column: 2; margin-top: 0; }
+.aam-note, #aam-error, .aam-error { grid-column: 1 / -1; }
+.aam-footer { grid-column: 1 / -1; margin-top: 0; }
+.aam-field .control { padding-top: 10px; padding-bottom: 10px; }
+
+@media (max-width: 900px) {
+  .aam-dialog { max-width: 680px; }
+  .aam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .aam-body { grid-template-columns: 1fr; padding-left: 16px; padding-right: 16px; }
+  .aam-avatar-row { grid-column: 1; grid-row: auto; flex-direction: row; text-align: left; padding: 10px 12px; }
+  .aam-avatar { width: 56px; height: 56px; flex-basis: 56px; font-size: 22px; }
+  .aam-avatar-text { align-items: flex-start; }
+  .aam-grid, .aam-lock-box { grid-column: 1; }
+  .aam-grid { grid-template-columns: 1fr 1fr; }
+}
+/* Điện thoại: luôn 2 cột ngang nhau như máy tính */
+@media (max-width: 640px) {
+  .aam-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px 10px; }
+  .aam-field label { font-size: 11.5px; margin-bottom: 4px; }
+  .aam-field .control { padding: 9px 10px; font-size: 14px; }
+  .aam-field:has(#aam-email) { grid-column: 1 / -1; }
+  .aam-pw-wrap .control { padding-right: 38px; }
+  .aam-lock-box { padding: 10px 12px; }
+  .aam-grid { align-items: end; }
+}

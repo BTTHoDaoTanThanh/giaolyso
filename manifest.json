@@ -1,0 +1,31 @@
+{
+  "id": "/",
+  "name": "Họ Đạo Tân Thành - Cổng Giáo Lý",
+  "short_name": "Giáo Lý Tân Thành",
+  "description": "Cổng Giáo Lý Họ Đạo Tân Thành, Giáo Phận Cần Thơ: điểm danh, điểm số và thông báo giáo lý.",
+  "lang": "vi",
+  "dir": "ltr",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["window-controls-overlay", "standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#f4f8ff",
+  "theme_color": "#1f7ae0",
+  "categories": ["education", "productivity"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    {
+      "name": "Thông báo",
+      "short_name": "Thông báo",
+      "description": "Xem thông báo mới",
+      "url": "./index.html",
+      "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }]
+    }
+  ]
+}

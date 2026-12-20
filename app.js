@@ -1,5 +1,9 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby_K4UkGjh30JCP0gzcxkOrRWj5EF9tJP1u3xUf0EZMw2bNSmxqmWM0nclZtyU_btLOGA/exec";
+// ====== THÔNG TIN LIÊN HỆ (mục "Liên hệ với chúng tôi") - SỬA 2 DÒNG NÀY ======
+const CONTACT_EMAIL = "nhathotanthanh.contact.vn@gmail.com";   // Ví dụ: "hodaotanthanh@gmail.com"
+const FANPAGE_URL = "https://www.facebook.com/share/1AMyGQ7dvn/?mibextid=wwXIfr";     // Ví dụ: "https://www.facebook.com/ten-fanpage"
+// ==========================================================================
 let currentUser = null;
 let pendingOtpToken = "";
 let pendingLoginCreds = null;
@@ -74,8 +78,8 @@ async function fetchAdminContacts(force = false) {
   return adminContactCache;
 }
 
-function renderAdminContactBody(list) {
-  const body = document.getElementById("admin-contact-body");
+function renderAdminContactBody(list, targetId = "admin-contact-body") {
+  const body = document.getElementById(targetId);
   if (!body) return;
   if (!list.length) {
     body.innerHTML = '<div class="ac-empty"><i class="fa-regular fa-face-meh"></i><span>Chưa có thông tin liên hệ của Admin.</span></div>';
@@ -141,6 +145,10 @@ document.addEventListener("click", (e) => {
   }
   if (t.closest("#ac-retry")) {
     openAdminContact();
+    return;
+  }
+  if (t.closest("#contact-retry")) {
+    loadContactTab();
     return;
   }
   const cp = t.closest("[data-copy-phone]");
@@ -957,7 +965,7 @@ function switchTab(tabName) {
   if ((tabName === "history" || tabName === "accounts") && !isAdminUser()) {
     tabName = "overview";
   }
-  if (tabName === "help" && isAdminUser()) {
+  if ((tabName === "help" || tabName === "contact" || tabName === "bug") && isAdminUser()) {
     tabName = "overview";
   }
   if (tabName === "parent-teachers" && !isParentUser()) {
@@ -966,7 +974,7 @@ function switchTab(tabName) {
   if (tabName !== "attendance") {
     stopQrScanner();
   }
-  if (isParentUser() && tabName !== "notices" && tabName !== "parent-teachers" && tabName !== "help") {
+  if (isParentUser() && tabName !== "notices" && tabName !== "parent-teachers" && tabName !== "help" && tabName !== "contact" && tabName !== "bug") {
     tabName = "parent-children";
   }
 
@@ -984,6 +992,8 @@ function switchTab(tabName) {
     "parent-children": "Con của tôi",
     "parent-teachers": "Giáo Lý Viên",
     help: "Trợ giúp",
+    contact: "Liên hệ với chúng tôi",
+    bug: "Báo lỗi",
     notices: isAdminUser() ? "Thông báo / Giao diện" : "Thông báo",
     history: "Lịch sử hoạt động",
     accounts: "Tất cả tài khoản"
@@ -1008,6 +1018,105 @@ function switchTab(tabName) {
   if (tabName === "help") {
     renderHelp();
   }
+  if (tabName === "contact") {
+    loadContactTab();
+  }
+  if (tabName === "bug") {
+    initBugForm();
+  }
+}
+
+// ================= LIÊN HỆ VỚI CHÚNG TÔI =================
+async function loadContactTab() {
+  const box = document.getElementById("contact-admin-body");
+  const mail = document.getElementById("contact-mail-link");
+  const fan = document.getElementById("contact-fanpage-link");
+  if (mail) {
+    const addr = String(CONTACT_EMAIL || "").trim();
+    mail.classList.toggle("is-disabled", !addr);
+    mail.setAttribute("href", addr ? "mailto:" + addr : "#");
+    mail.onclick = addr ? null : (e) => { e.preventDefault(); showToast("Chưa cấu hình email liên hệ.", "info"); };
+  }
+  if (fan) {
+    const url = String(FANPAGE_URL || "").trim();
+    const ok = /^https?:\/\//i.test(url);
+    fan.classList.toggle("is-disabled", !ok);
+    fan.setAttribute("href", ok ? url : "#");
+    fan.onclick = ok ? null : (e) => { e.preventDefault(); showToast("Chưa cấu hình link fanpage.", "info"); };
+  }
+  if (!box) return;
+  if (adminContactCache) {
+    renderAdminContactBody(adminContactCache, "contact-admin-body");
+  } else {
+    box.innerHTML = '<div class="ac-skel"></div><div class="ac-skel short"></div>';
+  }
+  try {
+    const list = await fetchAdminContacts(!adminContactCache);
+    renderAdminContactBody(list, "contact-admin-body");
+  } catch (_) {
+    if (!adminContactCache) {
+      box.innerHTML = '<div class="ac-error"><i class="fa-solid fa-wifi"></i><span>Không tải được thông tin Admin. Vui lòng kiểm tra mạng rồi thử lại.</span><button type="button" class="btn-outline" id="contact-retry"><i class="fa-solid fa-rotate-right"></i> Thử lại</button></div>';
+    }
+  }
+}
+
+// ================= BÁO LỖI =================
+let bugFormReady = false;
+function initBugForm() {
+  const u = document.getElementById("bug-username");
+  const n = document.getElementById("bug-hoten");
+  const prevUser = u ? u.textContent : "";
+  if (currentUser?.username && prevUser && prevUser !== "-" && prevUser !== currentUser.username) {
+    const t0 = document.getElementById("bug-content");
+    if (t0) t0.value = "";
+    const c0 = document.getElementById("bug-count");
+    if (c0) c0.textContent = "0 / 2000";
+    const m0 = document.getElementById("bug-msg");
+    if (m0) m0.textContent = "";
+  }
+  if (u) u.textContent = currentUser?.username || "-";
+  if (n) n.textContent = currentUser?.hoTen || "-";
+  if (bugFormReady) return;
+  const form = document.getElementById("bug-form");
+  const ta = document.getElementById("bug-content");
+  const cnt = document.getElementById("bug-count");
+  if (!form || !ta) return;
+  bugFormReady = true;
+  ta.addEventListener("input", () => { if (cnt) cnt.textContent = `${ta.value.length} / 2000`; });
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = document.getElementById("bug-msg");
+    const btn = document.getElementById("bug-submit");
+    const text = ta.value.trim();
+    const setMsg = (t, ok) => { if (msg) { msg.textContent = t; msg.className = "bug-msg " + (ok ? "ok" : "err"); } };
+    if (text.length < 5) { setMsg("Vui lòng mô tả lỗi rõ hơn (ít nhất 5 ký tự).", false); return; }
+    if (!isApiConfigured() || !currentUser) { setMsg("Chưa kết nối được hệ thống. Vui lòng đăng nhập lại.", false); return; }
+    btn.disabled = true;
+    const oldHtml = btn.innerHTML;
+    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Đang gửi...';
+    setMsg("", true);
+    try {
+      const data = await postApi({
+        action: "reportBug",
+        username: currentUser.username,
+        password: currentUser.matKhau,
+        noiDung: text
+      });
+      if (data && data.status === "success") {
+        ta.value = "";
+        if (cnt) cnt.textContent = "0 / 2000";
+        setMsg(data.message || "Đã gửi báo lỗi tới Admin. Cảm ơn bạn!", true);
+        showToast("Đã gửi báo lỗi tới Admin", "success");
+      } else {
+        setMsg((data && data.message) || "Gửi báo lỗi thất bại. Vui lòng thử lại.", false);
+      }
+    } catch (_) {
+      setMsg("Không kết nối được máy chủ. Vui lòng kiểm tra mạng rồi thử lại.", false);
+    } finally {
+      btn.disabled = false;
+      btn.innerHTML = oldHtml;
+    }
+  });
 }
 
 // ================= TẢI DỮ LIỆU =================
@@ -3297,8 +3406,13 @@ const FX = (function () {
     }
   }
 
+  function loginShowing() {
+    const el = document.getElementById("login-screen");
+    return !!el && !el.classList.contains("hidden");
+  }
+
   function start() {
-    if (raf || !canvas || document.hidden) return;
+    if (raf || !canvas || document.hidden || loginShowing()) return;
     lastT = performance.now();
     raf = requestAnimationFrame(frame);
   }
@@ -3369,6 +3483,21 @@ const FX = (function () {
     clearTimeout(resizeTimer);
     resizeTimer = setTimeout(resize, 150);
   });
+
+  // Màn đăng nhập: không chạy hiệu ứng rơi (giảm lag); vào trong rồi mới chạy
+  (function watchLogin() {
+    const el = document.getElementById("login-screen");
+    if (!el || !window.MutationObserver) return;
+    new MutationObserver(() => {
+      if (loginShowing()) {
+        stop();
+        if (canvas) canvas.style.visibility = "hidden";
+      } else {
+        if (canvas) canvas.style.visibility = "";
+        if (mode) start();
+      }
+    }).observe(el, { attributes: true, attributeFilter: ["class"] });
+  })();
 
   // Tạm dừng khi chuyển tab để tiết kiệm pin
   document.addEventListener("visibilitychange", () => {
@@ -3524,7 +3653,8 @@ const HISTORY_TYPES = {
   AVATAR:        { label: "Đổi ảnh đại diện",  icon: "fa-image",              cls: "t-account", group: "account" },
   LOCKED:        { label: "Khóa tài khoản",    icon: "fa-lock",               cls: "t-danger",  group: "account" },
   LOCK:          { label: "Admin khóa tài khoản", icon: "fa-user-lock",       cls: "t-danger",  group: "account" },
-  UNLOCK:        { label: "Mở khóa tài khoản", icon: "fa-lock-open",          cls: "t-account", group: "account" }
+  UNLOCK:        { label: "Mở khóa tài khoản", icon: "fa-lock-open",          cls: "t-account", group: "account" },
+  BUG_REPORT:    { label: "Báo lỗi",           icon: "fa-bug",                cls: "t-update",  group: "update" }
 };
 
 const HISTORY_ROLE_LABELS = {
@@ -4007,6 +4137,26 @@ function openAdminAccountModal(row) {
   const self = isSelfAccount(acc);
 
   document.getElementById("aam-sub").textContent = `Dòng ${acc.row} trên Google Sheet`;
+  // Ảnh đại diện của tài khoản (chỉ xem)
+  (function () {
+    const box = document.getElementById("aam-avatar");
+    const note = document.getElementById("aam-avatar-note");
+    const nm = document.getElementById("aam-avatar-name");
+    if (!box) return;
+    const src = safeAvatarSrc(acc.avatar);
+    box.innerHTML = "";
+    if (src) {
+      const img = document.createElement("img");
+      img.src = src;
+      img.alt = "Ảnh đại diện của " + (acc.hoTen || acc.username);
+      img.decoding = "async";
+      box.appendChild(img);
+    } else {
+      box.innerHTML = '<i class="fa-solid fa-user"></i>';
+    }
+    if (nm) nm.textContent = acc.hoTen || acc.username;
+    if (note) note.textContent = src ? "Ảnh đại diện hiện tại của tài khoản" : "Tài khoản này chưa có ảnh đại diện";
+  })();
   document.getElementById("aam-username").value = acc.username;
   document.getElementById("aam-password").value = acc.matKhau;
   setAdminModalPasswordVisible(false);
@@ -5450,7 +5600,7 @@ function buildHelpContent(role) {
     out.push(helpSection("fa-rocket", "Bắt đầu nhanh", `
       <ol>
         <li>Mở mục <b>Con của tôi</b> để xem tình hình học giáo lý của con: chuyên cần, điểm số, kết quả cuối năm.</li>
-        <li>Mở mục <b>Giáo Lý Viên</b> để xem thông tin và số điện thoại của các thầy cô dạy con bạn.</li>
+        <li>Mở mục <b>Giáo Lý Viên</b> để xem thông tin và số điện thoại của Giáo Lý Viên dạy con bạn.</li>
         <li>Mở mục <b>Thông báo</b> để đọc thông báo mới từ Admin.</li>
       </ol>
       <p class="help-tip">Bạn chỉ có quyền xem. Mọi thay đổi về thông tin học sinh hoặc Giáo Lý Viên do Admin thực hiện.</p>`, true));

@@ -17,6 +17,8 @@
 
   <!-- Biểu tượng tab trình duyệt & màn hình chính: tạo từ logo.png của họ đạo -->
   <link rel="icon" type="image/png" sizes="192x192" href="icons/icon-192.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png" />
+  <link rel="shortcut icon" href="favicon.ico" />
   <link rel="apple-touch-icon" sizes="180x180" href="icons/apple-touch-icon.png" />
 
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -66,10 +68,10 @@
     <div class="login-pane">
       <div class="login-box anim-pop">
         <img
-          src="https://drive.google.com/thumbnail?id=1sxtJfpXH0Pm5CKM3PvrkU5DMBjh7dL27&sz=w1000"
+          src="logo.png"
           alt="Logo Họ Đạo Tân Thành"
           class="login-logo"
-          onerror="this.style.display='none'"
+          onerror="this.onerror=null;this.src='icons/icon-192.png'" decoding="async" width="56" height="56"
         />
         <p class="login-sub">Chào mừng trở lại</p>
         <h1 class="login-heading">Đăng nhập</h1>
@@ -156,10 +158,10 @@
     <aside class="sidebar">
       <div class="brand-card">
         <img
-          src="https://drive.google.com/thumbnail?id=1sxtJfpXH0Pm5CKM3PvrkU5DMBjh7dL27&sz=w1000"
+          src="logo.png"
           alt="Logo Họ Đạo Tân Thành"
           class="sidebar-logo"
-          onerror="this.style.display='none'"
+          onerror="this.onerror=null;this.src='icons/icon-192.png'" decoding="async" width="56" height="56"
         />
         <div class="brand-info">
           <strong>Họ Đạo Tân Thành</strong>
@@ -200,6 +202,14 @@
         <button type="button" id="nav-help-btn" class="nav-btn help-only hidden" data-tab="help">
           <i class="fa-solid fa-circle-question"></i>
           <span class="lbl-full">Trợ giúp</span><span class="lbl-short">Trợ giúp</span>
+        </button>
+        <button type="button" id="nav-contact-btn" class="nav-btn help-only hidden" data-tab="contact">
+          <i class="fa-solid fa-headset"></i>
+          <span class="lbl-full">Liên hệ với chúng tôi</span><span class="lbl-short">Liên hệ</span>
+        </button>
+        <button type="button" id="nav-bug-btn" class="nav-btn help-only hidden" data-tab="bug">
+          <i class="fa-solid fa-bug"></i>
+          <span class="lbl-full">Báo lỗi</span><span class="lbl-short">Báo lỗi</span>
         </button>
         <button type="button" id="nav-history-btn" class="nav-btn admin-only hidden" data-tab="history">
           <i class="fa-solid fa-clock-rotate-left"></i>
@@ -482,6 +492,51 @@
           </div>
         </div>
         <div id="help-content" class="help-list"></div>
+      </section>
+
+      <!-- TAB: LIÊN HỆ VỚI CHÚNG TÔI -->
+      <section id="tab-contact" class="tab-panel help-only hidden anim-tab">
+        <div class="panel-card help-hero">
+          <div class="help-hero-icon"><i class="fa-solid fa-headset"></i></div>
+          <div>
+            <h3>Liên hệ với chúng tôi</h3>
+            <p>Gọi hoặc nhắn cho Admin để được hỗ trợ nhanh nhất.</p>
+          </div>
+        </div>
+        <div id="contact-admin-body" class="admin-contact-body contact-admin-body"></div>
+        <div class="panel-card contact-links">
+          <a id="contact-mail-link" class="contact-link" href="#" target="_blank" rel="noopener noreferrer">
+            <i class="fa-solid fa-envelope"></i><span>Liên Hệ Qua Mail</span>
+          </a>
+          <span class="contact-or">hoặc</span>
+          <a id="contact-fanpage-link" class="contact-link" href="#" target="_blank" rel="noopener noreferrer">
+            <i class="fa-brands fa-facebook"></i><span>Ban Truyền Thông Họ Đạo Tân Thành</span>
+          </a>
+        </div>
+      </section>
+
+      <!-- TAB: BÁO LỖI -->
+      <section id="tab-bug" class="tab-panel help-only hidden anim-tab">
+        <div class="panel-card help-hero">
+          <div class="help-hero-icon"><i class="fa-solid fa-bug"></i></div>
+          <div>
+            <h3>Báo lỗi</h3>
+            <p>Gặp lỗi khi dùng? Hãy mô tả để Admin kiểm tra và xử lý.</p>
+          </div>
+        </div>
+        <form id="bug-form" class="panel-card bug-form" autocomplete="off">
+          <div class="bug-meta">
+            <div><span>Tên đăng nhập</span><strong id="bug-username">-</strong></div>
+            <div><span>Họ tên</span><strong id="bug-hoten">-</strong></div>
+          </div>
+          <label for="bug-content" class="bug-label">Nội dung báo lỗi</label>
+          <textarea id="bug-content" class="control plain-input bug-textarea" rows="6" maxlength="2000" placeholder="Ví dụ: Em bấm Điểm danh lớp 3 nhưng màn hình không lưu được..." required></textarea>
+          <div class="bug-foot">
+            <span id="bug-count" class="bug-count">0 / 2000</span>
+            <button type="submit" id="bug-submit" class="btn-grad"><i class="fa-solid fa-paper-plane"></i> Gửi báo lỗi</button>
+          </div>
+          <p id="bug-msg" class="bug-msg" aria-live="polite"></p>
+        </form>
       </section>
 
       <!-- TAB 6: THÔNG BÁO -->
@@ -842,6 +897,13 @@
         </button>
       </div>
       <form id="aam-form" class="aam-body" autocomplete="off">
+        <div class="aam-avatar-row">
+          <div id="aam-avatar" class="aam-avatar" aria-label="Ảnh đại diện"><i class="fa-solid fa-user"></i></div>
+          <div class="aam-avatar-text">
+            <strong id="aam-avatar-name">Ảnh đại diện</strong>
+            <span id="aam-avatar-note">Chưa có ảnh đại diện</span>
+          </div>
+        </div>
         <div class="aam-grid">
           <div class="aam-field">
             <label for="aam-username">Tên đăng nhập</label>

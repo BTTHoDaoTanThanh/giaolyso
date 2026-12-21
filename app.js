@@ -1,5 +1,5 @@
 // ================= CẤU HÌNH BACKEND THẬT =================
-const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby_K4UkGjh30JCP0gzcxkOrRWj5EF9tJP1u3xUf0EZMw2bNSmxqmWM0nclZtyU_btLOGA/exec";
+const SCRIPT_URL = "https://script.google.com/macros/s/AKfycby0527JLnUOu1zVoWewMqYR5LSHZtHYfTk1dTnq4rN7xI7cq9Dd8naiC6_6-RYR0AOf6g/exec";
 // ====== THÔNG TIN LIÊN HỆ (mục "Liên hệ với chúng tôi") - SỬA 2 DÒNG NÀY ======
 const CONTACT_EMAIL = "nhathotanthanh.contact.vn@gmail.com";   // Ví dụ: "hodaotanthanh@gmail.com"
 const FANPAGE_URL = "https://www.facebook.com/share/1AMyGQ7dvn/?mibextid=wwXIfr";     // Ví dụ: "https://www.facebook.com/ten-fanpage"

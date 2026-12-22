@@ -1832,7 +1832,7 @@ function openStudentQrModal(lop, maHS) {
   if (qrBox && typeof QRCode !== "undefined") {
     qrBox.innerHTML = "";
     new QRCode(qrBox, {
-      text: `${st.lop}|${st.maHS}`,
+      text: String(st.maHS || "").trim(),
       width: 190,
       height: 190,
       correctLevel: QRCode.CorrectLevel.M
@@ -1889,7 +1889,7 @@ function _renderScoresTable() {
     thead.innerHTML = `
       <tr>
         <th>Mã</th>
-        <th>Tên Thánh &amp; Họ Tên</th>
+        <th>Tên Thánh & Họ Tên</th>
         <th>KT Lần 1</th>
         <th>KT Lần 2</th>
         <th>KT Lần 3</th>
@@ -1900,7 +1900,7 @@ function _renderScoresTable() {
   } else {
     let cols = "";
     for (let i = 1; i <= 30; i++) cols += `<th>B${i}</th>`;
-    thead.innerHTML = `<tr><th>Mã HS</th><th>Tên Thánh &amp; Họ Tên</th>${cols}</tr>`;
+    thead.innerHTML = `<tr><th>Mã HS</th><th>Tên Thánh & Họ Tên</th>${cols}</tr>`;
   }
 
   if (rows.length === 0) {
@@ -2023,7 +2023,7 @@ function renderAllStudentsTable(filterClass) {
   const canInspect = canInspectStudentDetail();
 
   if (rows.length === 0) {
-    tbody.innerHTML = `<tr><td colspan="8" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>`;
+    tbody.innerHTML = `<tr><td colspan="7" class="empty-cell">Chưa có dữ liệu thiếu nhi.</td></tr>`;
     return;
   }
 
@@ -2042,7 +2042,6 @@ function renderAllStudentsTable(filterClass) {
       <tr>
         <td><strong>${st.maHS}</strong></td>
         <td>${st.lop}</td>
-        <td>${st.tenThanh || ""}</td>
         <td>${nameCellHtml}</td>
         <td>${st.ngaySinh || ""}</td>
         <td>${st.phuHuynh || ""}</td>
@@ -3862,7 +3861,7 @@ const ACCOUNT_ROLE_OPTIONS = [
   ["PhuHuynh", "Phụ huynh"]
 ];
 
-const ACCOUNT_TABLE_COLS = 12;
+const ACCOUNT_TABLE_COLS = 11;
 function accountColSpanRow(text) {
   return `<tr><td colspan="${ACCOUNT_TABLE_COLS}" class="empty-cell">${text}</td></tr>`;
 }
@@ -4075,7 +4074,6 @@ function renderAccountsTable() {
             <button type="button" class="acc-eye-btn" data-toggle-pw="${acc.row}" aria-label="Hiện mật khẩu" title="Hiện mật khẩu"><i class="fa-regular fa-eye"></i></button>
           </span>
         </td>
-        <td>${escapeHtml(acc.tenThanh) || "—"}</td>
         <td>${escapeHtml(acc.hoTen)}</td>
         <td>${escapeHtml(acc.ngaySinh) || "—"}</td>
         <td>${escapeHtml(acc.sdt) || "—"}</td>
@@ -4161,7 +4159,6 @@ function openAdminAccountModal(row) {
   document.getElementById("aam-password").value = acc.matKhau;
   setAdminModalPasswordVisible(false);
   document.getElementById("aam-hoten").value = acc.hoTen;
-  document.getElementById("aam-tenthanh").value = acc.tenThanh || "";
   document.getElementById("aam-ngaysinh").value = acc.ngaySinh || "";
   document.getElementById("aam-sdt").value = acc.sdt || "";
   refreshAdminLockBox(acc);
@@ -4215,7 +4212,6 @@ async function saveAdminAccount() {
     username: document.getElementById("aam-username").value.trim(),
     matKhau: document.getElementById("aam-password").value.trim(),
     hoTen: document.getElementById("aam-hoten").value.trim(),
-    tenThanh: document.getElementById("aam-tenthanh").value.trim(),
     ngaySinh: document.getElementById("aam-ngaysinh").value.trim(),
     sdt: document.getElementById("aam-sdt").value.trim(),
     vaiTro: document.getElementById("aam-role").value,
@@ -4321,11 +4317,28 @@ async function saveAdminAccount() {
   });
   document.addEventListener("input", (e) => {
     if (e.target && e.target.id === "aam-ngaysinh") {
-      e.target.value = e.target.value.replace(/[^0-9\/]/g, "").slice(0, 10);
+      // Bàn phím số trên điện thoại không có "/", nên tự chèn khi gõ
+      if (!String(e.inputType || "").startsWith("delete")) {
+        const max = [2, 2, 4];
+        const out = [""];
+        for (const ch of e.target.value.replace(/[^0-9\/]/g, "")) {
+          let i = out.length - 1;
+          if (ch === "/") { if (out[i] && i < 2) out.push(""); continue; }
+          if (out[i].length >= max[i]) { if (i === 2) continue; out.push(""); i++; }
+          out[i] += ch;
+        }
+        e.target.value = out.join("/");
+      }
     }
     if (e.target && e.target.id === "accs-search") {
       clearTimeout(timer);
       timer = setTimeout(renderAccountsTable, 180);
+    }
+  });
+  document.addEventListener("focusout", (e) => {
+    if (e.target && e.target.id === "aam-ngaysinh") {
+      e.target.value = e.target.value.replace(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/,
+        (_, d, m, y) => `${d.padStart(2, "0")}/${m.padStart(2, "0")}/${y}`);
     }
   });
   document.addEventListener("submit", (e) => {
@@ -4557,7 +4570,7 @@ function pcClassLabel(lop) {
 }
 
 function pcKey(st) {
-  return `${st.lop}|${st.maHS}`;
+  return String(st.maHS || "").trim();
 }
 
 function pcStudentName(st) {
@@ -4951,7 +4964,7 @@ async function pcDrawCardLandscape(st, sz) {
 
   // Mã QR (cùng nội dung "LỚP|MÃ HS")
   pcDrawQrFrame(ctx, frameX, frameY, frameSize);
-  const qrSource = await pcMakeQr(`${st.lop}|${st.maHS}`, QR);
+  const qrSource = await pcMakeQr(String(st.maHS || "").trim(), QR);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(qrSource, frameX + PAD, frameY + PAD, QR, QR);
   ctx.imageSmoothingEnabled = true;
@@ -5012,7 +5025,7 @@ async function pcDrawCardPortrait(st, sz) {
   const frameY = 500;
   pcDrawQrFrame(ctx, frameX, frameY, QR + PAD * 2);
 
-  const qrSource = await pcMakeQr(`${st.lop}|${st.maHS}`, QR);
+  const qrSource = await pcMakeQr(String(st.maHS || "").trim(), QR);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(qrSource, frameX + PAD, frameY + PAD, QR, QR);
   ctx.imageSmoothingEnabled = true;
@@ -5667,7 +5680,7 @@ function buildHelpContent(role) {
       </ul>`));
     out.push(helpSection("fa-users", "Danh sách thiếu nhi & mã QR", `
       <ul>
-        <li>Mục <b>Thiếu nhi</b>: xem mã, lớp, tên thánh, họ tên, ngày sinh, phụ huynh của các em. Có thể lọc theo lớp.</li>
+        <li>Mục <b>Thiếu nhi</b>: xem mã, lớp, họ tên, ngày sinh, phụ huynh của các em. Có thể lọc theo lớp.</li>
         <li>Bấm <b>Mã QR</b> cạnh tên em để xem mã, bấm <b>Tải ảnh QR</b> để lưu về máy.</li>
         <li>Cột đánh giá cuối năm chỉ để xem, tài khoản Điểm Danh không sửa được.</li>
       </ul>`));
@@ -5706,8 +5719,8 @@ function buildHelpContent(role) {
       </ol>`));
     out.push(helpSection("fa-address-card", "Thông tin của bạn hiển thị cho phụ huynh", `
       <ul>
-        <li>Phụ huynh có con trong lớp bạn sẽ xem được ở mục <b>Giáo Lý Viên</b>: ảnh đại diện, tên thánh, họ tên, vai trò, ngày sinh và số điện thoại của bạn.</li>
-        <li>Bạn tự đổi <b>ảnh đại diện</b> được. Còn <b>tên thánh, ngày sinh, số điện thoại, vai trò</b> do Admin cập nhật. Cần sửa hãy báo Admin.</li>
+        <li>Phụ huynh có con trong lớp bạn sẽ xem được ở mục <b>Giáo Lý Viên</b>: ảnh đại diện, họ tên, vai trò, ngày sinh và số điện thoại của bạn.</li>
+        <li>Bạn tự đổi <b>ảnh đại diện</b> được. Còn <b>ngày sinh, số điện thoại, vai trò</b> do Admin cập nhật. Cần sửa hãy báo Admin.</li>
       </ul>`));
   }
 
@@ -5727,7 +5740,7 @@ function buildHelpContent(role) {
     out.push(helpSection("fa-person-chalkboard", "Xem thông tin Giáo Lý Viên", `
       <ol>
         <li>Mở mục <b>Giáo Lý Viên</b> ở thanh bên.</li>
-        <li>Bạn sẽ thấy thẻ của các Giáo Lý Viên phụ trách lớp con bạn đang học: <b>ảnh đại diện, tên thánh và họ tên, vai trò, ngày sinh, số điện thoại</b>.</li>
+        <li>Bạn sẽ thấy thẻ của các Giáo Lý Viên phụ trách lớp con bạn đang học: <b>ảnh đại diện, họ tên, vai trò, ngày sinh, số điện thoại</b>.</li>
         <li>Bấm vào số điện thoại để gọi nhanh (trên điện thoại).</li>
       </ol>
       <p class="help-tip">Mục này chỉ để xem. Thông tin do Admin quản lý, nếu có sai sót hãy báo Admin.</p>`));
@@ -5758,7 +5771,7 @@ function buildHelpContent(role) {
         <li>Có thể sửa <b>Tên đăng nhập</b>, <b>Họ tên</b>, <b>Email nhận mã OTP</b> và <b>Mật khẩu mới</b>, rồi bấm <b>Lưu thay đổi</b>.</li>
         <li>Khi <b>đổi mật khẩu</b>, hệ thống gửi mã OTP tới email đang lưu trong hệ thống. Nhập mã đó để xác nhận.</li>
       </ol>
-      <p class="help-tip">Tên thánh, ngày sinh, số điện thoại và vai trò do Admin cập nhật. Cần sửa hãy báo Admin.</p>`));
+      <p class="help-tip">Ngày sinh, số điện thoại và vai trò do Admin cập nhật. Cần sửa hãy báo Admin.</p>`));
   }
 
   out.push(helpSection("fa-mobile-screen-button", "Thêm ứng dụng ra màn hình chính", `

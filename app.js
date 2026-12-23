@@ -870,11 +870,14 @@ function openDashboard() {
   document.querySelectorAll(".parent-only").forEach(el => {
     if (el.classList.contains("nav-btn")) el.classList.toggle("hidden", !isParent);
   });
-  // Mục "Trợ giúp": dành cho Điểm Danh, Giáo Lý Viên và Phụ Huynh (không hiện với Admin)
-  const hasHelp = isParent || isAttendanceOnly || isTeacherUser();
+  // Mục "Trợ giúp": mọi vai trò. "Liên hệ" và "Báo lỗi": không hiện với Admin
+  const hasSupport = isParent || isAttendanceOnly || isTeacherUser();
+  const hasHelp = hasSupport || isAdminUser();
   document.querySelectorAll(".help-only").forEach(el => {
-    if (el.classList.contains("nav-btn")) el.classList.toggle("hidden", !hasHelp);
+    if (!el.classList.contains("nav-btn")) return;
+    el.classList.toggle("hidden", el.id === "nav-help-btn" ? !hasHelp : !hasSupport);
   });
+  document.querySelector(".nav-list")?.classList.toggle("is-admin", isAdminUser());
   renderHelp();
 
   applyMaintenanceState();
@@ -965,7 +968,7 @@ function switchTab(tabName) {
   if ((tabName === "history" || tabName === "accounts") && !isAdminUser()) {
     tabName = "overview";
   }
-  if ((tabName === "help" || tabName === "contact" || tabName === "bug") && isAdminUser()) {
+  if ((tabName === "contact" || tabName === "bug") && isAdminUser()) {
     tabName = "overview";
   }
   if (tabName === "parent-teachers" && !isParentUser()) {
@@ -5572,7 +5575,7 @@ async function loadTeachersForParent(force = false) {
 
 // =====================================================================
 // TRỢ GIÚP: HƯỚNG DẪN SỬ DỤNG THEO TỪNG LOẠI TÀI KHOẢN
-// (Điểm Danh / Giáo Lý Viên / Phụ Huynh)
+// (Admin / Điểm Danh / Giáo Lý Viên / Phụ Huynh)
 // =====================================================================
 function helpSection(icon, title, bodyHtml, open) {
   return `
@@ -5586,7 +5589,146 @@ function helpSection(icon, title, bodyHtml, open) {
     </details>`;
 }
 
+// ---------- TRỢ GIÚP DÀNH CHO ADMIN ----------
+function buildAdminHelpContent() {
+  return [
+    helpSection("fa-rocket", "Bắt đầu nhanh", `
+      <p>Admin có toàn quyền trên cổng giáo lý. Các việc thường làm:</p>
+      <ul>
+        <li><b>Tổng quan, Điểm danh, Điểm số, Thiếu nhi</b>: theo dõi và nhập dữ liệu cho mọi lớp.</li>
+        <li><b>Thông báo / Giao diện</b>: đăng thông báo, bật bảo trì, đổi giao diện theo mùa.</li>
+        <li><b>Lịch sử</b>: xem ai đã làm gì.</li>
+        <li><b>Tài khoản</b>: sửa, khóa, mở khóa tài khoản và in thẻ điểm danh.</li>
+      </ul>`, true),
+
+    helpSection("fa-right-to-bracket", "Đăng nhập & mã OTP", `
+      <ol>
+        <li>Nhập <b>Tên đăng nhập</b>, <b>Mật khẩu</b> rồi bấm <b>Đăng nhập</b>.</li>
+        <li>Nhập <b>mã OTP 6 số</b> gửi tới email (hiệu lực <b>5 phút</b>). Không thấy thì xem <b>Spam</b> hoặc bấm <b>Gửi lại mã OTP</b>.</li>
+      </ol>
+      <p class="help-tip">Tài khoản Admin không tự khóa khi nhập sai mật khẩu, vì vậy hãy đặt mật khẩu mạnh, không chia sẻ cho người khác và đăng xuất khi dùng chung máy.</p>`),
+
+    helpSection("fa-user-plus", "Thêm tài khoản mới (trên Google Sheet)", `
+      <p>Web chỉ <b>sửa</b> tài khoản. Muốn thêm, mở Google Sheet, trang <b>TAI KHOAN</b>, thêm một dòng mới:</p>
+      <ul>
+        <li><b>Cột A</b>: tên đăng nhập (không trùng).</li>
+        <li><b>Cột B</b>: mật khẩu.</li>
+        <li><b>Cột C</b>: họ tên (ghi chung cả tên thánh).</li>
+        <li><b>Cột D</b>: vai trò, ghi đúng <b>Admin</b>, <b>GiaoLyVien</b>, <b>DiemDanh</b> hoặc <b>PhuHuynh</b>.</li>
+        <li><b>Cột E</b>: lớp phụ trách hoặc mã học sinh (xem mục "Phân lớp và gắn con cho phụ huynh").</li>
+        <li><b>Cột F</b>: email nhận OTP (bắt buộc với Admin, GiaoLyVien, DiemDanh).</li>
+        <li><b>Cột G</b>: để trống.</li>
+      </ul>
+      <p>Lưu xong, vào mục <b>Tài khoản</b> bấm <b>Làm mới</b>, rồi bấm <b>Sửa</b> để thêm ngày sinh, số điện thoại.</p>`),
+
+    helpSection("fa-users-gear", "Sửa thông tin tài khoản", `
+      <ol>
+        <li>Mở mục <b>Tài khoản</b>. Lọc theo <b>Vai trò</b> hoặc gõ vào ô <b>Tìm kiếm</b>.</li>
+        <li>Bấm <b>Sửa</b>, chỉnh thông tin rồi bấm <b>Lưu thay đổi</b>.</li>
+        <li>Ngày sinh chỉ cần gõ số: <b>25121995</b> thành <b>25/12/1995</b>.</li>
+        <li>Người dùng quên mật khẩu: nhập mật khẩu mới vào ô <b>Mật khẩu</b>, lưu rồi báo lại cho họ.</li>
+        <li>Bấm <b>biểu tượng con mắt</b> trong bảng để xem mật khẩu.</li>
+      </ol>
+      <p class="help-tip">Trong hộp Sửa, bạn không đổi được vai trò và mật khẩu của chính mình. Đổi mật khẩu của bạn bằng cách bấm vào <b>tên</b> ở góc trên bên phải (có xác thực OTP).</p>`),
+
+    helpSection("fa-user-lock", "Khóa & mở khóa tài khoản", `
+      <ul>
+        <li><b>Tự khóa</b>: Giáo Lý Viên và Điểm Danh nhập sai mật khẩu <b>3 lần</b> thì bị khóa.</li>
+        <li><b>Mở khóa</b>: ở mục Tài khoản, bấm <b>Mở khóa</b> ngay trên dòng đó.</li>
+        <li><b>Khóa thủ công</b> (Giáo Lý Viên, Điểm Danh, Phụ Huynh): bấm <b>Sửa</b>, bấm <b>Khóa tài khoản</b>, rồi bấm thêm lần nữa để xác nhận.</li>
+        <li>Không khóa được tài khoản Admin.</li>
+      </ul>`),
+
+    helpSection("fa-link", "Phân lớp và gắn con cho phụ huynh", `
+      <p>Dùng ô <b>Lớp phụ trách</b> trong hộp Sửa tài khoản:</p>
+      <ul>
+        <li><b>Giáo Lý Viên</b>: ghi <b>KHAI TAM</b> hoặc <b>LOP 1</b> đến <b>LOP 9</b>. Ghi <b>ALL</b> nếu được xem mọi lớp.</li>
+        <li><b>Phụ Huynh</b>: ghi <b>mã học sinh</b> của con. Nhiều con thì cách nhau bằng dấu phẩy, ví dụ <b>L101, L305</b>.</li>
+      </ul>
+      <p class="help-tip">Mã học sinh không được trùng giữa các lớp, nếu trùng phụ huynh có thể thấy nhầm em khác.</p>`),
+
+    helpSection("fa-children", "Thêm hoặc sửa thiếu nhi (trên Google Sheet)", `
+      <p>Mở trang của lớp (<b>KHAI TAM</b>, <b>LOP 1</b> ... <b>LOP 9</b>), mỗi em một dòng:</p>
+      <ul>
+        <li><b>Cột A</b>: mã học sinh (bắt buộc, không trùng).</li>
+        <li><b>Cột B</b>: để trống, không xóa cột.</li>
+        <li><b>Cột C</b>: họ tên (ghi chung cả tên thánh).</li>
+        <li><b>Cột D</b>: ngày sinh.</li>
+        <li><b>Cột E</b>: tên phụ huynh.</li>
+        <li><b>Cột F</b>: kết quả cuối năm (chọn trên web).</li>
+      </ul>
+      <p>Sau đó tải lại trang web để thấy dữ liệu mới.</p>
+      <div class="help-warn">
+        <i class="fa-solid fa-triangle-exclamation"></i>
+        <div>Điểm danh và điểm số được lưu theo <b>lớp + mã học sinh</b>. Đổi lớp hoặc đổi mã giữa năm thì dữ liệu cũ của em đó sẽ không hiện theo.</div>
+      </div>`),
+
+    helpSection("fa-clipboard-check", "Điểm danh, điểm số & đánh giá", `
+      <ul>
+        <li><b>Điểm danh</b>: chọn ngày và lớp, đánh dấu <b>Có mặt</b> / <b>Vắng</b> (hoặc <b>Quét mã QR</b>), rồi bấm <b>Lưu điểm danh</b>.</li>
+        <li><b>Điểm số</b>: chọn lớp và chế độ xem, nhập điểm 0 đến 10, rồi bấm <b>Lưu bảng điểm</b>.</li>
+        <li><b>Thiếu nhi</b>: bấm tên em để xem chi tiết. Chọn đánh giá cuối năm rồi bấm <b>Lưu đánh giá</b>.</li>
+      </ul>
+      <p class="help-tip">Mỗi mục có nút Lưu riêng. Chưa bấm Lưu thì dữ liệu chưa được ghi.</p>`),
+
+    helpSection("fa-id-card", "In thẻ điểm danh & mã QR", `
+      <ol>
+        <li>Mở mục <b>Tài khoản</b>, bấm <b>In thẻ điểm danh</b>.</li>
+        <li>Chọn <b>Thẻ dọc</b> (54 × 86mm) hoặc <b>Thẻ ngang</b> (85 × 54mm).</li>
+        <li>Lọc lớp hoặc tìm tên, tick các em cần in (hoặc <b>Chọn tất cả</b>).</li>
+        <li>Bấm <b>Xuất PDF</b>. Khi in chọn tỉ lệ <b>100% / Kích thước thực</b> để thẻ đúng khổ.</li>
+      </ol>
+      <p>Cần mã QR của một em: vào mục <b>Thiếu nhi</b>, bấm <b>Mã QR</b>, rồi <b>Tải ảnh QR</b>.</p>`),
+
+    helpSection("fa-bullhorn", "Đăng & xóa thông báo", `
+      <ol>
+        <li>Mở mục <b>Thông báo / Giao diện</b>.</li>
+        <li>Nhập <b>tiêu đề</b>, chọn <b>đối tượng nhận</b> và <b>mức độ</b>, nhập <b>nội dung</b> (bôi đen chữ để in đậm, nghiêng, gạch dưới).</li>
+        <li>Bấm <b>Đăng thông báo</b>.</li>
+        <li>Muốn gỡ, bấm <b>Xóa</b> trên thông báo đó rồi xác nhận. Đã xóa thì không khôi phục được trên web.</li>
+      </ol>`),
+
+    helpSection("fa-screwdriver-wrench", "Chế độ bảo trì", `
+      <ol>
+        <li>Ở mục <b>Thông báo / Giao diện</b>, nhập tiêu đề và nội dung bảo trì.</li>
+        <li>Bấm <b>Bật chế độ bảo trì</b>. Người dùng khác sẽ thấy màn hình bảo trì, Admin vẫn dùng bình thường.</li>
+        <li>Làm xong nhớ bấm <b>Tắt chế độ bảo trì</b>.</li>
+        <li>Chỉ muốn sửa câu chữ thì bấm <b>Lưu nội dung</b>.</li>
+      </ol>`),
+
+    helpSection("fa-palette", "Đổi giao diện theo mùa", `
+      <ul>
+        <li>Ở mục <b>Thông báo / Giao diện</b>, khung <b>Giao diện trang chủ</b>, bấm vào một giao diện: Mặc định, Tết, Giáng sinh, Mùa Vọng, Mùa Chay, Phục Sinh.</li>
+        <li>Giao diện được áp dụng cho <b>tất cả người dùng</b>.</li>
+      </ul>`),
+
+    helpSection("fa-clock-rotate-left", "Xem lịch sử hoạt động", `
+      <ul>
+        <li>Mục <b>Lịch sử</b> cho biết ai đăng nhập, đăng xuất, đổi tài khoản hoặc cập nhật hệ thống.</li>
+        <li>Lọc theo <b>Loại hoạt động</b> hoặc tìm theo tên, nội dung. Bấm <b>Làm mới</b> để tải mới nhất.</li>
+        <li>Web hiện tối đa <b>500</b> dòng gần nhất, cũ hơn xem ở trang <b>LICH SU</b> trên Google Sheet.</li>
+      </ul>`),
+
+    helpSection("fa-database", "Sao lưu & an toàn dữ liệu", `
+      <ul>
+        <li>Thỉnh thoảng vào Google Sheet, chọn <b>Tệp → Tạo bản sao</b>, nhất là trước khi sửa nhiều hoặc cập nhật web.</li>
+        <li>Không đổi tên các trang, không xóa hay chèn thêm cột ở giữa.</li>
+        <li>Không chia sẻ Google Sheet cho người không phụ trách, vì trong đó có mật khẩu.</li>
+      </ul>`),
+
+    helpSection("fa-triangle-exclamation", "Gặp sự cố thường gặp", `
+      <ul>
+        <li><b>"Phiên đăng nhập cũ" hoặc "Không đủ quyền"</b>: đăng xuất rồi đăng nhập lại.</li>
+        <li><b>"Dữ liệu tài khoản đã thay đổi"</b>: bấm <b>Làm mới</b> rồi sửa lại.</li>
+        <li><b>Người dùng không nhận được OTP</b>: kiểm tra email trong tài khoản và nhắc họ xem Spam.</li>
+        <li><b>Người dùng gửi báo lỗi</b>: nội dung được gửi tới email nhận OTP của Admin.</li>
+        <li><b>Không tải được dữ liệu</b>: kiểm tra mạng rồi tải lại trang.</li>
+      </ul>`)
+  ].join("");
+}
+
 function buildHelpContent(role) {
+  if (role === "admin") return buildAdminHelpContent();
   const parent = role === "phuhuynh";
   const teacher = role === "giaolyvien";
   const att = role === "diemdanh";
@@ -5806,11 +5948,13 @@ function renderHelp() {
   const titleEl = document.getElementById("help-title");
   const subEl = document.getElementById("help-subtitle");
   const meta = {
+    admin: ["Hướng dẫn dành cho Admin", "Quản lý tài khoản, thiếu nhi, thông báo và hệ thống. Bấm vào từng mục để xem cách làm."],
     diemdanh: ["Hướng dẫn dành cho tài khoản Điểm Danh", "Bạn phụ trách điểm danh thiếu nhi mỗi buổi học. Bấm vào từng mục để xem cách làm."],
     giaolyvien: ["Hướng dẫn dành cho Giáo Lý Viên", "Điểm danh, nhập điểm và đánh giá cuối năm cho lớp của bạn. Bấm vào từng mục để xem cách làm."],
     phuhuynh: ["Hướng dẫn dành cho Phụ Huynh", "Theo dõi việc học giáo lý của con và liên lạc với Giáo Lý Viên. Bấm vào từng mục để xem cách làm."]
   }[role] || ["Hướng dẫn sử dụng", "Bấm vào từng mục bên dưới để xem cách làm."];
   if (titleEl) titleEl.textContent = meta[0];
   if (subEl) subEl.textContent = meta[1];
-  box.innerHTML = linkifyAdminContact(buildHelpContent(role));
+  const html = buildHelpContent(role);
+  box.innerHTML = role === "admin" ? html : linkifyAdminContact(html); // Admin không cần link "liên hệ Admin"
 }

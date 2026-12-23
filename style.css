@@ -4003,3 +4003,10 @@ html.page-leaving body {
   .teacher-card .teacher-meta li { grid-template-columns: 20px 100px minmax(0, 1fr); min-height: 38px; align-items: center; border-top: 1px solid rgba(var(--shadow-rgb), 0.12); }
   .teacher-card .teacher-meta strong { grid-column: auto; text-align: right; }
 }
+
+/* Admin có 8 nút: thu gọn để vừa thanh dưới của điện thoại */
+@media (max-width: 600px) {
+  .sidebar:has(.nav-list.is-admin) { padding-left: 4px; padding-right: 4px; }
+  .nav-list.is-admin { gap: 0; }
+  .nav-list.is-admin .nav-btn { min-width: 0; padding-left: 1px; padding-right: 1px; font-size: 9.5px; line-height: 1.25; justify-content: flex-start; }
+}
